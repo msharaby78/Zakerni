@@ -1,0 +1,295 @@
+"""Theme palettes, WCAG contrast helpers, Windows high-contrast detection, and QSS."""
+
+from dataclasses import dataclass
+import ctypes
+from PySide6.QtGui import QPalette
+from PySide6.QtWidgets import QApplication
+
+
+@dataclass(frozen=True)
+class ThemePalette:
+    name: str
+    bg: str
+    surface: str
+    surface_alt: str
+    text: str
+    text_muted: str
+    accent: str
+    accent_hover: str
+    accent_text: str
+    gold: str
+    border: str
+    focus_ring: str
+    banner_bg: str
+    banner_text: str
+    danger: str
+
+
+LIGHT_THEME = ThemePalette(
+    name="light",
+    bg="#FAF6EE",
+    surface="#FFFFFF",
+    surface_alt="#F2EBDD",
+    text="#1B241E",
+    text_muted="#49544C",
+    accent="#1B4D3E",
+    accent_hover="#143B2F",
+    accent_text="#FFFFFF",
+    gold="#7D5A12",
+    border="#8A7F6B",
+    focus_ring="#1B4D3E",
+    banner_bg="#E8DEC6",
+    banner_text="#1B241E",
+    danger="#9E2A2B",
+)
+
+DARK_THEME = ThemePalette(
+    name="dark",
+    bg="#121614",
+    surface="#1A201D",
+    surface_alt="#232B27",
+    text="#EFE9DC",
+    text_muted="#BDB5A4",
+    accent="#256B55",
+    accent_hover="#1E5846",
+    accent_text="#FFFFFF",
+    gold="#DFBA63",
+    border="#6F7A73",
+    focus_ring="#E5C573",
+    banner_bg="#2B261B",
+    banner_text="#EFE9DC",
+    danger="#E57373",
+)
+
+
+def get_theme(name: str) -> ThemePalette:
+    return DARK_THEME if name == "dark" else LIGHT_THEME
+
+
+def _rel_luminance(hex_color: str) -> float:
+    h = hex_color.lstrip("#")
+    r, g, b = int(h[0:2], 16) / 255.0, int(h[2:4], 16) / 255.0, int(h[4:6], 16) / 255.0
+
+    def _lin(c: float) -> float:
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * _lin(r) + 0.7152 * _lin(g) + 0.0722 * _lin(b)
+
+
+def contrast_ratio(fg_hex: str, bg_hex: str) -> float:
+    l1 = _rel_luminance(fg_hex)
+    l2 = _rel_luminance(bg_hex)
+    hi, lo = max(l1, l2), min(l1, l2)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def is_windows_high_contrast() -> bool:
+    """Detect whether Windows High Contrast mode is active (SPI_GETHIGHCONTRAST = 0x0042)."""
+    try:
+        class HIGHCONTRASTW(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", ctypes.c_uint),
+                ("dwFlags", ctypes.c_uint),
+                ("lpszDefaultScheme", ctypes.c_wchar_p),
+            ]
+
+        hc = HIGHCONTRASTW()
+        hc.cbSize = ctypes.sizeof(HIGHCONTRASTW)
+        if ctypes.windll.user32.SystemParametersInfoW(0x0042, hc.cbSize, ctypes.byref(hc), 0):
+            return bool(hc.dwFlags & 0x00000001)  # HCF_HIGHCONTRASTON
+    except Exception:
+        pass
+    return False
+
+
+def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
+    """Build cohesive QSS stylesheet; respects Windows High Contrast by using QPalette colors."""
+    if high_contrast:
+        pal = QApplication.palette()
+        bg = pal.color(QPalette.ColorRole.Window).name()
+        surface = pal.color(QPalette.ColorRole.Base).name()
+        text = pal.color(QPalette.ColorRole.WindowText).name()
+        hi = pal.color(QPalette.ColorRole.Highlight).name()
+        hi_txt = pal.color(QPalette.ColorRole.HighlightedText).name()
+        border = pal.color(QPalette.ColorRole.Text).name()
+        t = ThemePalette(
+            name="high_contrast",
+            bg=bg,
+            surface=surface,
+            surface_alt=surface,
+            text=text,
+            text_muted=text,
+            accent=hi,
+            accent_hover=hi,
+            accent_text=hi_txt,
+            gold=hi,
+            border=border,
+            focus_ring=hi,
+            banner_bg=surface,
+            banner_text=text,
+            danger=hi,
+        )
+    else:
+        t = theme
+
+    return f"""
+    QWidget {{
+        background-color: {t.bg};
+        color: {t.text};
+    }}
+    QDialog, QMainWindow {{
+        background-color: {t.bg};
+    }}
+    QFrame#Card {{
+        background-color: {t.surface};
+        border: 1px solid {t.border};
+        border-radius: 12px;
+    }}
+    QFrame#TafsirCard {{
+        background-color: {t.surface_alt};
+        border: 1px solid {t.border};
+        border-radius: 12px;
+    }}
+    QFrame#Banner {{
+        background-color: {t.banner_bg};
+        border: 1px solid {t.border};
+        border-radius: 8px;
+    }}
+    QLabel#SurahTitle {{
+        font-size: 16pt;
+        font-weight: 700;
+        color: {t.text};
+        background: transparent;
+    }}
+    QLabel#MetaBadge {{
+        font-size: 10.5pt;
+        font-weight: 600;
+        color: {t.gold};
+        background-color: {t.surface_alt};
+        border: 1px solid {t.border};
+        border-radius: 6px;
+        padding: 3px 10px;
+    }}
+    QLabel#MutedLabel {{
+        color: {t.text_muted};
+        background: transparent;
+    }}
+    QLabel#SectionHeading {{
+        font-size: 12pt;
+        font-weight: 700;
+        color: {t.accent if t.name == "light" else t.gold};
+        background: transparent;
+    }}
+    QLabel#ErrorLabel {{
+        color: {t.danger};
+        font-weight: 600;
+        background: transparent;
+    }}
+    QTextEdit#QuranView {{
+        background-color: {t.surface};
+        color: {t.text};
+        border: none;
+        selection-background-color: {t.accent};
+        selection-color: {t.accent_text};
+    }}
+    QTextEdit#TafsirView {{
+        background-color: {t.surface_alt};
+        color: {t.text};
+        border: none;
+        selection-background-color: {t.accent};
+        selection-color: {t.accent_text};
+    }}
+    QPushButton, QToolButton {{
+        background-color: {t.surface};
+        color: {t.text};
+        border: 1px solid {t.border};
+        border-radius: 8px;
+        padding: 6px 14px;
+        min-height: 28px;
+        font-weight: 600;
+    }}
+    QPushButton:hover, QToolButton:hover {{
+        background-color: {t.surface_alt};
+    }}
+    QPushButton:focus, QToolButton:focus, QComboBox:focus, QSpinBox:focus, QTimeEdit:focus, QListWidget:focus, QCheckBox:focus {{
+        border: 2px solid {t.focus_ring};
+        outline: none;
+    }}
+    QPushButton#PrimaryButton {{
+        background-color: {t.accent};
+        color: {t.accent_text};
+        border: 2px solid {t.accent};
+        border-radius: 8px;
+        padding: 8px 20px;
+        min-height: 32px;
+        font-weight: 700;
+    }}
+    QPushButton#PrimaryButton:hover {{
+        background-color: {t.accent_hover};
+        border-color: {t.accent_hover};
+    }}
+    QPushButton#PrimaryButton:focus {{
+        border: 2px solid {t.focus_ring};
+    }}
+    QPushButton#QuietButton {{
+        background-color: transparent;
+        color: {t.text_muted};
+        border: 1px solid {t.border};
+    }}
+    QPushButton#QuietButton:hover {{
+        background-color: {t.surface_alt};
+        color: {t.text};
+    }}
+    QPushButton#ActiveBookmark {{
+        background-color: {t.banner_bg};
+        color: {t.gold};
+        border: 1px solid {t.gold};
+    }}
+    QComboBox, QSpinBox, QTimeEdit {{
+        background-color: {t.surface};
+        color: {t.text};
+        border: 1px solid {t.border};
+        border-radius: 6px;
+        padding: 4px 10px;
+        min-height: 28px;
+    }}
+    QListWidget {{
+        background-color: {t.surface};
+        color: {t.text};
+        border: 1px solid {t.border};
+        border-radius: 8px;
+        padding: 4px;
+    }}
+    QListWidget::item {{
+        padding: 10px 12px;
+        border-bottom: 1px solid {t.surface_alt};
+    }}
+    QListWidget::item:selected {{
+        background-color: {t.accent};
+        color: {t.accent_text};
+    }}
+    QMenu#OverflowMenu {{
+        background-color: {t.surface};
+        color: {t.text};
+        border: 1px solid {t.border};
+        padding: 4px;
+    }}
+    QMenu#OverflowMenu::item {{
+        padding: 6px 16px;
+        border-radius: 4px;
+    }}
+    QMenu#OverflowMenu::item:selected {{
+        background-color: {t.accent};
+        color: {t.accent_text};
+    }}
+    QScrollBar:vertical {{
+        background: {t.surface_alt};
+        width: 12px;
+        border-radius: 6px;
+    }}
+    QScrollBar::handle:vertical {{
+        background: {t.border};
+        min-height: 28px;
+        border-radius: 6px;
+    }}
+    """
