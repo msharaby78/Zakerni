@@ -1,11 +1,14 @@
-"""Settings (الإعدادات) dialog with plain Arabic validation and restore-defaults."""
+"""Settings dialog with consistent RTL rows, explicit labels, and modern selectors."""
 
-from PySide6.QtCore import Qt, QTime
+from PySide6.QtCore import QTimer, Qt, QTime
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
     QFormLayout,
+    QScrollArea,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -35,107 +38,114 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self._initial_settings = current_settings
         self._result_settings: Settings | None = None
+        self._custom_interval_label: QLabel | None = None
 
         self.setWindowTitle("الإعدادات — ذكرني")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.setMinimumWidth(460)
 
         root = QVBoxLayout(self)
-        root.setSpacing(14)
-        root.setContentsMargins(20, 18, 20, 18)
+        root.setSpacing(10)
+        root.setContentsMargins(16, 14, 16, 14)
 
         heading = QLabel("إعدادات التذكير والمظهر")
         heading.setObjectName("SectionHeading")
         heading.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         root.addWidget(heading)
 
+        content_scroll = QScrollArea()
+        self.content_scroll = content_scroll
+        content_scroll.setObjectName("SettingsScrollArea")
+        content_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        content_scroll.setWidgetResizable(True)
+        content_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        content_scroll.setMinimumHeight(180)
+        content = QWidget()
+        content.setObjectName("SettingsContent")
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(2, 2, 10, 2)
+        content_layout.setSpacing(10)
+
         form = QFormLayout()
-        form.setSpacing(12)
+        self.form_layout = form
+        form.setSpacing(10)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         form.setFormAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
-        # Reminder interval
-        interval_row = QHBoxLayout()
-        interval_row.setDirection(QHBoxLayout.Direction.RightToLeft)
-        interval_row.setSpacing(8)
+        # A single preset selector is shown by default. The custom spin box is a
+        # separately labelled full-width row, shown only when “مخصص...” is selected.
         self.interval_combo = QComboBox()
         self._prepare_combo(self.interval_combo)
         for mins in INTERVAL_PRESETS:
             self.interval_combo.addItem(f"كل {to_arabic_indic(mins)} دقيقة", mins)
         self.interval_combo.addItem("مخصص...", -1)
-        self.interval_combo.currentIndexChanged.connect(self._on_interval_mode_changed)
+        form.addRow("فترة التذكير:", self.interval_combo)
 
         self.custom_interval_spin = QSpinBox()
         self.custom_interval_spin.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.custom_interval_spin.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.custom_interval_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.UpDownArrows)
         self.custom_interval_spin.setRange(MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES)
         self.custom_interval_spin.setSuffix(" دقيقة")
-        interval_row.addWidget(self.interval_combo, 1)
-        interval_row.addWidget(self.custom_interval_spin)
-        form.addRow("فترة التذكير:", interval_row)
+        form.addRow("المدة المخصصة:", self.custom_interval_spin)
+        self._custom_interval_label = form.labelForField(self.custom_interval_spin)
+        self.interval_combo.currentIndexChanged.connect(self._on_interval_mode_changed)
 
-        # Postpone duration
         self.postpone_combo = QComboBox()
         self._prepare_combo(self.postpone_combo)
         for mins in POSTPONE_OPTIONS:
             self.postpone_combo.addItem(f"{to_arabic_indic(mins)} دقيقة", mins)
         form.addRow("مدة التأجيل الافتراضية:", self.postpone_combo)
 
-        # Quiet hours
-        self.quiet_checkbox = QCheckBox("تفعيل ساعات الهدوء (تشمل الفترات الممتدة بعد منتصف الليل)")
+        self.quiet_checkbox = QCheckBox("تفعيل ساعات الهدوء")
         self.quiet_checkbox.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.quiet_checkbox.toggled.connect(self._on_quiet_toggled)
         form.addRow("", self.quiet_checkbox)
 
-        quiet_row = QHBoxLayout()
-        quiet_row.setDirection(QHBoxLayout.Direction.RightToLeft)
-        quiet_row.setSpacing(8)
         self.quiet_start_edit = QTimeEdit()
-        self.quiet_start_edit.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        # Time numerals keep their conventional HH:mm reading order even in RTL UI.
+        self.quiet_start_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.quiet_start_edit.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.quiet_start_edit.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.UpDownArrows)
+        self.quiet_start_edit.setAccessibleName("وقت بداية ساعات الهدوء")
         self.quiet_start_edit.setDisplayFormat("HH:mm")
-        self.quiet_end_edit = QTimeEdit()
-        self.quiet_end_edit.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.quiet_end_edit.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.quiet_end_edit.setDisplayFormat("HH:mm")
-        quiet_from = QLabel("من")
-        quiet_to = QLabel("إلى")
-        quiet_from.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        quiet_to.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        quiet_row.addWidget(quiet_from)
-        quiet_row.addWidget(self.quiet_start_edit)
-        quiet_row.addWidget(quiet_to)
-        quiet_row.addWidget(self.quiet_end_edit)
-        quiet_row.addStretch()
-        form.addRow("أوقات الهدوء:", quiet_row)
+        form.addRow("من (بداية ساعات الهدوء):", self.quiet_start_edit)
 
-        # Appearance
+        self.quiet_end_edit = QTimeEdit()
+        self.quiet_end_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        self.quiet_end_edit.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.quiet_end_edit.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.UpDownArrows)
+        self.quiet_end_edit.setAccessibleName("وقت نهاية ساعات الهدوء")
+        self.quiet_end_edit.setDisplayFormat("HH:mm")
+        form.addRow("إلى (نهاية ساعات الهدوء):", self.quiet_end_edit)
+
         self.theme_combo = QComboBox()
         self._prepare_combo(self.theme_combo)
         self.theme_combo.addItem("فاتح (افتراضي)", "light")
         self.theme_combo.addItem("داكن", "dark")
         form.addRow("المظهر:", self.theme_combo)
 
-        # Start with Windows
         self.autostart_checkbox = QCheckBox("تشغيل «ذكرني» تلقائياً عند بدء تشغيل ويندوز")
         self.autostart_checkbox.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         form.addRow("", self.autostart_checkbox)
 
-        root.addLayout(form)
+        content_layout.addLayout(form)
 
         note = QLabel("تُحفظ الإعدادات محلياً على جهازك فقط. التغيير في المظهر لا يعتمد على سمة ويندوز.")
         note.setWordWrap(True)
         note.setObjectName("MutedLabel")
-        note.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        root.addWidget(note)
+        content_layout.addWidget(note)
 
         self.error_label = QLabel()
         self.error_label.setObjectName("ErrorLabel")
-        self.error_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.error_label.setWordWrap(True)
         self.error_label.setVisible(False)
-        root.addWidget(self.error_label)
+        content_layout.addWidget(self.error_label)
+        content_scroll.setWidget(content)
+        root.addWidget(content_scroll, 1)
 
         btns = QHBoxLayout()
         btns.setDirection(QHBoxLayout.Direction.RightToLeft)
@@ -161,6 +171,22 @@ class SettingsDialog(QDialog):
         self.load_from_settings(current_settings)
         for label in self.findChildren(QLabel):
             label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.adjustSize()
+        self.resize(max(460, self.width()), max(520, self.height()))
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        QTimer.singleShot(0, self._fit_to_available_screen)
+
+    def _fit_to_available_screen(self) -> None:
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is None:
+            return
+        available = screen.availableGeometry()
+        max_width = max(300, available.width() - 32)
+        max_height = max(240, available.height() - 32)
+        self.setMinimumWidth(min(460, max_width))
+        self.resize(min(max(self.width(), self.minimumWidth()), max_width), min(self.height(), max_height))
 
     @staticmethod
     def _prepare_combo(combo: QComboBox) -> None:
@@ -177,10 +203,9 @@ class SettingsDialog(QDialog):
         idx = self.interval_combo.findData(s.interval_minutes)
         if idx >= 0:
             self.interval_combo.setCurrentIndex(idx)
-            self.custom_interval_spin.setValue(s.interval_minutes)
         else:
             self.interval_combo.setCurrentIndex(self.interval_combo.findData(-1))
-            self.custom_interval_spin.setValue(s.interval_minutes)
+        self.custom_interval_spin.setValue(s.interval_minutes)
         self._on_interval_mode_changed()
 
         p_idx = self.postpone_combo.findData(s.postpone_minutes)
@@ -201,6 +226,9 @@ class SettingsDialog(QDialog):
     def _on_interval_mode_changed(self) -> None:
         is_custom = self.interval_combo.currentData() == -1
         self.custom_interval_spin.setEnabled(is_custom)
+        self.custom_interval_spin.setVisible(is_custom)
+        if self._custom_interval_label is not None:
+            self._custom_interval_label.setVisible(is_custom)
         if not is_custom:
             self.custom_interval_spin.setValue(int(self.interval_combo.currentData()))
 

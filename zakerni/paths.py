@@ -25,6 +25,10 @@ def quran_font_path() -> Path:
     return assets_dir() / "fonts" / "AmiriQuran-Regular.ttf"
 
 
+def ui_icons_dir() -> Path:
+    return assets_dir() / "icons"
+
+
 def user_data_dir(override: Path | None = None) -> Path:
     """Return persistent per-user storage directory (%LOCALAPPDATA%\\Zakerni)."""
     if override is not None:

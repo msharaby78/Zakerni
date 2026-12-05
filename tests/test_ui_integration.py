@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtWidgets import QApplication, QLabel, QAbstractSpinBox
 
 from zakerni.app import ZakerniAppController
 from zakerni.arabic import to_arabic_indic
@@ -63,6 +63,11 @@ class UIIntegrationTests(unittest.TestCase):
                 self.assertIn("الآية ١ من ٦٬٢٣٦", ctrl.reading_window.progress_badge.text())
                 self.assertEqual(ctrl.reading_window._current_verse.id, 1)
                 self.assertEqual(ctrl.reading_window.quran_view.toPlainText().count("۝"), 1)
+                self.assertEqual(ctrl.reading_window.gear_btn.accessibleName(), "فتح الإعدادات")
+                self.assertTrue(ctrl.reading_window.gear_btn.icon().isNull() is False)
+                self.assertFalse(hasattr(ctrl.reading_window, "overflow_btn"))
+                self.assertEqual(ctrl.reading_window.more_menu.actions()[0].text(), "الآيات المحفوظة")
+                self.assertNotIn("الإعدادات", [action.text() for action in ctrl.reading_window.more_menu.actions()])
                 self.assertIn("الجزء ١", ctrl.reading_window.juz_badge.text())
 
                 # Postpone keeps position 1 and updates tooltip.
@@ -135,8 +140,10 @@ class UIIntegrationTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     ctrl.reading_window.tafsir_view.toPlainText(),
-                    expected_citation + exact_tafsir,
+                    exact_tafsir,
+                    "Tafsir block range citation is intentionally omitted from display only.",
                 )
+                self.assertNotIn(expected_citation, ctrl.reading_window.tafsir_view.toPlainText())
                 self.assertEqual(ctrl.reading_window.quran_view.toPlainText().count("۝"), 1)
 
                 # Pause / resume behavior remains unchanged.
@@ -167,6 +174,8 @@ class UIIntegrationTests(unittest.TestCase):
         dlg = SettingsDialog(initial)
         try:
             self.assertEqual(dlg.current_interval_value(), 45)
+            self.assertEqual(dlg.interval_combo.currentData(), 45)
+            self.assertTrue(dlg.custom_interval_spin.isHidden())
             self.assertEqual(dlg.theme_combo.currentData(), "dark")
             self.assertEqual(dlg.layoutDirection(), Qt.LayoutDirection.RightToLeft)
             for label in dlg.findChildren(QLabel):
@@ -176,6 +185,25 @@ class UIIntegrationTests(unittest.TestCase):
                 self.assertEqual(combo.objectName(), "ModernCombo")
                 self.assertEqual(combo.layoutDirection(), Qt.LayoutDirection.RightToLeft)
                 self.assertEqual(combo.view().layoutDirection(), Qt.LayoutDirection.RightToLeft)
+
+            # Custom interval mode is the only time the separately-labelled spinbox is shown.
+            dlg.interval_combo.setCurrentIndex(dlg.interval_combo.findData(30))
+            self.assertTrue(dlg.custom_interval_spin.isHidden())
+            dlg.interval_combo.setCurrentIndex(dlg.interval_combo.findData(-1))
+            self.assertFalse(dlg.custom_interval_spin.isHidden())
+            self.assertEqual(dlg.quiet_start_edit.accessibleName(), "وقت بداية ساعات الهدوء")
+            self.assertEqual(dlg.quiet_end_edit.accessibleName(), "وقت نهاية ساعات الهدوء")
+            self.assertEqual(dlg.quiet_start_edit.layoutDirection(), Qt.LayoutDirection.LeftToRight)
+            self.assertEqual(dlg.quiet_end_edit.layoutDirection(), Qt.LayoutDirection.LeftToRight)
+            self.assertEqual(dlg.quiet_start_edit.time().toString("HH:mm"), "23:00")
+            self.assertEqual(dlg.quiet_end_edit.time().toString("HH:mm"), "06:00")
+            self.assertEqual(dlg.quiet_start_edit.buttonSymbols(), QAbstractSpinBox.ButtonSymbols.UpDownArrows)
+            self.assertEqual(dlg.quiet_end_edit.buttonSymbols(), QAbstractSpinBox.ButtonSymbols.UpDownArrows)
+            dlg.quiet_checkbox.setChecked(True)
+            self.assertTrue(dlg.quiet_start_edit.isEnabled())
+            dlg.quiet_checkbox.setChecked(False)
+            self.assertFalse(dlg.quiet_start_edit.isEnabled())
+            self.assertFalse(dlg.quiet_end_edit.isEnabled())
 
             # Invalid quiet hours (equal start & end) show an Arabic error and block save.
             dlg.quiet_checkbox.setChecked(True)
@@ -240,6 +268,11 @@ class UIIntegrationTests(unittest.TestCase):
             self.assertIn("QComboBox:hover", qss)
             self.assertIn("QComboBox:focus", qss)
             self.assertIn("QComboBox::drop-down:hover", qss)
+            self.assertIn("QComboBox::down-arrow", qss)
+            self.assertIn(f"chevron-down-{theme.name}.png", qss)
+            self.assertIn("QSpinBox::up-arrow", qss)
+            self.assertIn("QTimeEdit::down-arrow", qss)
+            self.assertIn("QCheckBox::indicator:checked", qss)
             self.assertIn("QComboBox QAbstractItemView::item:selected", qss)
             self.assertIn("text-align: right", qss)
 

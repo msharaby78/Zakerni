@@ -51,6 +51,8 @@ def build_exe() -> Path:
             f"{ROOT / 'assets' / 'data' / 'quran.db'}{data_sep}assets/data",
             "--add-data",
             f"{ROOT / 'assets' / 'fonts' / 'AmiriQuran-Regular.ttf'}{data_sep}assets/fonts",
+            "--add-data",
+            f"{ROOT / 'assets' / 'icons'}{data_sep}assets/icons",
             "--distpath",
             str(ROOT / "dist"),
             "--workpath",

@@ -114,7 +114,9 @@ def assert_scaled_ui(app: QApplication, repo: QuranRepository, family: str) -> N
         app.setStyleSheet(build_stylesheet(theme))
         for point_size in (16, 22, 34):
             window = ReadingWindow(family, repo.get_total_verses())
-            window.resize(720, 560)
+            available = app.primaryScreen().availableGeometry()
+            window.resize(min(720, max(340, available.width() - 32)), min(560, max(300, available.height() - 32)))
+            window.set_theme(theme.name)
             window.set_verse(
                 long_verse,
                 saved_verse_id=long_verse_id,
@@ -122,8 +124,19 @@ def assert_scaled_ui(app: QApplication, repo: QuranRepository, family: str) -> N
                 font_size_pt=point_size,
                 postpone_minutes=15,
             )
+            if point_size == 16:
+                settings_requests: list[bool] = []
+                window.open_settings_clicked.connect(lambda: settings_requests.append(True))
+                assert not window.gear_btn.icon().isNull()
+                window.gear_btn.click()
+                assert settings_requests == [True], "Gear must open Settings directly."
             window.show()
             app.processEvents()
+            window_screen = window.screen().availableGeometry()
+            assert window.width() <= window_screen.width() and window.height() <= window_screen.height(), (
+                f"Reading window outside available screen at {os.environ.get('QT_SCALE_FACTOR')}x: "
+                f"window={window.size()}, screen={window_screen.size()}"
+            )
 
             assert window.layoutDirection() == Qt.LayoutDirection.RightToLeft
             assert window.quran_view.layoutDirection() == Qt.LayoutDirection.RightToLeft
@@ -164,6 +177,58 @@ def assert_scaled_ui(app: QApplication, repo: QuranRepository, family: str) -> N
             window.close()
             app.processEvents()
 
+        # At a narrow reading width, Al-Baqarah 1 remains centered on one line,
+        # while the long 282nd ayah wraps and aligns every line from the RTL edge.
+        baqarah_first_id = repo.find_verse_by_surah_ayah(2, 1)
+        for verse_id, expected_alignment in (
+            (baqarah_first_id, Qt.AlignmentFlag.AlignHCenter),
+            (long_verse_id, Qt.AlignmentFlag.AlignLeading),
+        ):
+            verse = repo.get_verse(verse_id)
+            narrow = ReadingWindow(family, repo.get_total_verses())
+            narrow.resize(460, 520)
+            narrow.set_theme(theme.name)
+            narrow.set_verse(
+                verse,
+                saved_verse_id=verse_id,
+                is_bookmarked=False,
+                font_size_pt=34,
+                postpone_minutes=15,
+            )
+            narrow.show()
+            app.processEvents()
+            assert narrow.quran_view.viewport().width() < 440
+            assert narrow._measure_quran_alignment() == expected_alignment, (
+                f"Unexpected verse alignment: verse={verse_id}, theme={theme.name}, "
+                f"scale={os.environ.get('QT_SCALE_FACTOR')}"
+            )
+            assert narrow.quran_view.textCursor().blockFormat().alignment() == expected_alignment
+            if verse_id == long_verse_id:
+                block = narrow.quran_view.document().begin()
+                text_layout = block.layout()
+                assert text_layout.lineCount() > 1
+                for line_index in range(text_layout.lineCount()):
+                    line = text_layout.lineAt(line_index)
+                    visual_start_x = line.cursorToX(line.textStart())[0]
+                    assert visual_start_x >= line.width() - 2, (
+                        f"Wrapped Quran line is not right-aligned: verse={verse_id}, "
+                        f"line={line_index}, x={visual_start_x}, width={line.width()}"
+                    )
+            assert narrow.tafsir_view.textCursor().blockFormat().alignment() == Qt.AlignmentFlag.AlignLeading
+            tafsir_block = narrow.tafsir_view.document().begin()
+            tafsir_layout = tafsir_block.layout()
+            assert tafsir_layout.lineCount() > 1
+            for line_index in range(tafsir_layout.lineCount()):
+                line = tafsir_layout.lineAt(line_index)
+                visual_start_x = line.cursorToX(line.textStart())[0]
+                assert visual_start_x >= line.width() - 2, (
+                    f"Wrapped tafsir line is not right-aligned: verse={verse_id}, "
+                    f"line={line_index}, x={visual_start_x}, width={line.width()}"
+                )
+            assert "الآيات " not in narrow.tafsir_view.toPlainText()
+            narrow.close()
+            app.processEvents()
+
         # The surah/verse and settings dropdowns remain functional at each scale/theme.
         jump = JumpToVerseDialog(repo.get_surahs(), current_surah=2, current_ayah=142)
         jump.show()
@@ -180,6 +245,19 @@ def assert_scaled_ui(app: QApplication, repo: QuranRepository, family: str) -> N
         settings = SettingsDialog(Settings())
         settings.show()
         app.processEvents()
+        app.processEvents()
+        screen_rect = settings.screen().availableGeometry()
+        assert settings.width() <= screen_rect.width() and settings.height() <= screen_rect.height(), (
+            f"Settings dialog outside available screen at {os.environ.get('QT_SCALE_FACTOR')}x: "
+            f"dialog={settings.size()}, screen={screen_rect.size()}"
+        )
+        assert settings.content_scroll.horizontalScrollBar().maximum() == 0, (
+            f"Settings controls require horizontal clipping at {os.environ.get('QT_SCALE_FACTOR')}x"
+        )
+        for button in (settings.save_btn, settings.restore_btn, settings.cancel_btn):
+            top_left = button.mapTo(settings, button.rect().topLeft())
+            button_rect = button.rect().translated(top_left)
+            assert settings.rect().contains(button_rect), f"Clipped settings button: {button.text()}"
         settings.theme_combo.setCurrentIndex(settings.theme_combo.findData("dark"))
         assert settings.theme_combo.currentData() == "dark"
         settings.theme_combo.showPopup()

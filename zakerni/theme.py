@@ -2,8 +2,11 @@
 
 from dataclasses import dataclass
 import ctypes
+
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QApplication
+
+from zakerni.paths import ui_icons_dir
 
 
 @dataclass(frozen=True)
@@ -132,6 +135,18 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
     else:
         t = theme
 
+    icon_dir = ui_icons_dir()
+
+    def icon_url(name: str) -> str:
+        # Qt stylesheets resolve filesystem images from an absolute path; a file://
+        # URL can be silently ignored by the Windows and Linux widget styles.
+        return str((icon_dir / name).resolve()).replace("\\", "/")
+
+    palette_suffix = "dark" if _rel_luminance(t.bg) < 0.35 else "light"
+    down_arrow = icon_url(f"chevron-down-{palette_suffix}.png")
+    up_arrow = icon_url(f"chevron-up-{palette_suffix}.png")
+    checkmark = icon_url("check-white.png")
+
     return f"""
     QWidget {{
         background-color: {t.bg};
@@ -212,6 +227,27 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
     QPushButton:hover, QToolButton:hover {{
         background-color: {t.surface_alt};
     }}
+    QPushButton#IconButton, QToolButton#IconButton {{
+        padding: 4px;
+        min-width: 40px;
+        max-width: 44px;
+        min-height: 40px;
+        max-height: 44px;
+        text-align: center;
+    }}
+    QToolButton#MoreButton {{
+        padding: 6px 12px;
+        padding-left: 34px;
+        text-align: right;
+    }}
+    QToolButton#MoreButton::menu-indicator {{
+        image: url("{down_arrow}");
+        subcontrol-origin: padding;
+        subcontrol-position: left center;
+        width: 14px;
+        height: 14px;
+        left: 10px;
+    }}
     QPushButton:focus, QToolButton:focus, QComboBox:focus, QSpinBox:focus, QTimeEdit:focus, QListWidget:focus, QCheckBox:focus {{
         border: 2px solid {t.focus_ring};
         outline: none;
@@ -283,11 +319,9 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
         background-color: {t.banner_bg};
     }}
     QComboBox::down-arrow {{
-        width: 0px;
-        height: 0px;
-        border-left: 5px solid transparent;
-        border-right: 5px solid transparent;
-        border-top: 6px solid {t.text_muted};
+        image: url("{down_arrow}");
+        width: 14px;
+        height: 14px;
     }}
     QComboBox QAbstractItemView {{
         background-color: {t.surface};
@@ -318,11 +352,67 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
         color: {t.text};
         border: 1px solid {t.border};
         border-radius: 8px;
-        padding: 6px 10px;
-        min-height: 32px;
+        padding: 5px 10px;
+        padding-left: 36px;
+        min-height: 36px;
     }}
     QSpinBox:hover, QTimeEdit:hover {{
         border-color: {t.accent};
+    }}
+    QSpinBox::up-button, QTimeEdit::up-button {{
+        subcontrol-origin: border;
+        subcontrol-position: left top;
+        width: 30px;
+        height: 18px;
+        border-right: 1px solid {t.border};
+        border-bottom: 1px solid {t.border};
+        border-top-left-radius: 7px;
+        background-color: {t.surface_alt};
+    }}
+    QSpinBox::down-button, QTimeEdit::down-button {{
+        subcontrol-origin: border;
+        subcontrol-position: left bottom;
+        width: 30px;
+        height: 18px;
+        border-right: 1px solid {t.border};
+        border-bottom-left-radius: 7px;
+        background-color: {t.surface_alt};
+    }}
+    QSpinBox::up-button:hover, QTimeEdit::up-button:hover,
+    QSpinBox::down-button:hover, QTimeEdit::down-button:hover {{
+        background-color: {t.banner_bg};
+    }}
+    QSpinBox::up-arrow, QTimeEdit::up-arrow {{
+        image: url("{up_arrow}");
+        width: 12px;
+        height: 9px;
+    }}
+    QSpinBox::down-arrow, QTimeEdit::down-arrow {{
+        image: url("{down_arrow}");
+        width: 12px;
+        height: 9px;
+    }}
+    QCheckBox {{
+        spacing: 10px;
+        text-align: right;
+    }}
+    QCheckBox::indicator {{
+        width: 20px;
+        height: 20px;
+        border: 2px solid {t.border};
+        border-radius: 5px;
+        background-color: {t.surface};
+    }}
+    QCheckBox::indicator:hover {{
+        border-color: {t.accent};
+    }}
+    QCheckBox::indicator:checked {{
+        border-color: {t.accent};
+        background-color: {t.accent};
+        image: url("{checkmark}");
+    }}
+    QCheckBox::indicator:unchecked {{
+        background-color: {t.surface};
     }}
     QListWidget {{
         background-color: {t.surface};

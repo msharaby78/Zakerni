@@ -63,6 +63,7 @@ class ZakerniAppController(QObject):
         self._displayed_verse_id: int = self.state.current_verse_id
         self.reading_window = ReadingWindow(self.quran_font_family, self.total_verses)
         self.reading_window.setWindowIcon(self.icon)
+        self.reading_window.set_theme(self.state.settings.theme)
         self._connect_reading_signals()
 
         self.fallback_window: FallbackWindow | None = None
@@ -99,6 +100,9 @@ class ZakerniAppController(QObject):
         theme = get_theme(theme_name)
         hc = is_windows_high_contrast()
         self.app.setStyleSheet(build_stylesheet(theme, high_contrast=hc))
+        reading_window = getattr(self, "reading_window", None)
+        if reading_window is not None:
+            reading_window.set_theme(theme_name)
 
     def _connect_reading_signals(self) -> None:
         rw = self.reading_window
@@ -174,8 +178,10 @@ class ZakerniAppController(QObject):
         screen = self.app.primaryScreen()
         if screen is not None:
             avail = screen.availableGeometry()
-            w = min(self.reading_window.width(), max(520, avail.width() - 40))
-            h = min(self.reading_window.height(), max(380, avail.height() - 40))
+            max_width = max(340, avail.width() - 32)
+            max_height = max(300, avail.height() - 32)
+            w = min(self.reading_window.width(), max_width)
+            h = min(self.reading_window.height(), max_height)
             self.reading_window.resize(w, h)
         self.reading_window.show()
         self.reading_window.raise_()
