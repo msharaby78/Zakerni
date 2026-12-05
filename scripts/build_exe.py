@@ -1,13 +1,15 @@
-"""Package Zakerni as an offline Windows executable using PyInstaller."""
+"""Package Zakerni with PyInstaller (Windows .exe on Windows; native smoke build elsewhere)."""
 
+import os
 from pathlib import Path
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+IS_WINDOWS = sys.platform == "win32"
 
 
-def build_exe() -> None:
+def build_exe() -> Path:
     ico = ROOT / "assets" / "zakerni.ico"
     if not ico.exists():
         subprocess.run([sys.executable, str(ROOT / "scripts" / "generate_icon.py")], check=True)
@@ -29,6 +31,7 @@ def build_exe() -> None:
         "tkinter",
     ]
 
+    data_sep = ";" if IS_WINDOWS else os.pathsep
     cmd = [
         sys.executable,
         "-m",
@@ -39,28 +42,35 @@ def build_exe() -> None:
         "--onedir",
         "--name",
         "Zakerni",
-        "--icon",
-        str(ico),
-        "--add-data",
-        f"{ROOT / 'assets' / 'data' / 'quran.db'};assets/data",
-        "--add-data",
-        f"{ROOT / 'assets' / 'fonts' / 'AmiriQuran-Regular.ttf'};assets/fonts",
-        "--distpath",
-        str(ROOT / "dist"),
-        "--workpath",
-        str(ROOT / "build"),
-        "--specpath",
-        str(ROOT / "build"),
     ]
+    if IS_WINDOWS:
+        cmd.extend(["--icon", str(ico)])
+    cmd.extend(
+        [
+            "--add-data",
+            f"{ROOT / 'assets' / 'data' / 'quran.db'}{data_sep}assets/data",
+            "--add-data",
+            f"{ROOT / 'assets' / 'fonts' / 'AmiriQuran-Regular.ttf'}{data_sep}assets/fonts",
+            "--distpath",
+            str(ROOT / "dist"),
+            "--workpath",
+            str(ROOT / "build"),
+            "--specpath",
+            str(ROOT / "build"),
+        ]
+    )
     for mod in excludes:
         cmd.extend(["--exclude-module", mod])
     cmd.append(str(ROOT / "zakerni" / "main.py"))
 
     print("Running PyInstaller:", " ".join(cmd))
     subprocess.run(cmd, cwd=str(ROOT), check=True)
-    exe_path = ROOT / "dist" / "Zakerni" / "Zakerni.exe"
-    assert exe_path.exists(), f"Missing output executable: {exe_path}"
-    print(f"Packaged successfully: {exe_path}")
+    executable = ROOT / "dist" / "Zakerni" / ("Zakerni.exe" if IS_WINDOWS else "Zakerni")
+    assert executable.exists(), f"Missing output executable: {executable}"
+    print(f"Packaged successfully: {executable}")
+    if not IS_WINDOWS:
+        print("Note: this host produced a native Linux build; create the Windows .exe on Windows.")
+    return executable
 
 
 if __name__ == "__main__":

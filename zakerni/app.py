@@ -1,4 +1,4 @@
-"""Application controller tying together DB, scheduler, UI windows, tray, and theme."""
+"""Application controller tying together DB, verse scheduler, windows, tray, and theme."""
 
 from datetime import datetime
 import logging
@@ -19,7 +19,7 @@ from zakerni.theme import build_stylesheet, get_theme, is_windows_high_contrast
 from zakerni.ui.dialogs import AboutSourcesDialog, ConfirmStartHereDialog, JumpToVerseDialog
 from zakerni.ui.fallback_window import FallbackWindow
 from zakerni.ui.reading_window import ReadingWindow
-from zakerni.ui.saved_window import SavedPassagesDialog
+from zakerni.ui.saved_window import SavedVersesDialog
 from zakerni.ui.settings_window import SettingsDialog
 from zakerni.ui.tray import TrayManager
 
@@ -27,7 +27,7 @@ logger = logging.getLogger("zakerni.app")
 
 
 class ZakerniAppController(QObject):
-    """Main application coordinator."""
+    """Main application coordinator; all saved and browsed positions are verse IDs."""
 
     def __init__(
         self,
@@ -41,10 +41,14 @@ class ZakerniAppController(QObject):
         self._now = now_fn
 
         self.repo = QuranRepository()
-        self.total_passages = self.repo.get_total_passages()
-        self.store = StateStore(data_dir=data_dir, total_passages=self.total_passages)
+        self.total_verses = self.repo.get_total_verses()
+        self.store = StateStore(
+            data_dir=data_dir,
+            total_verses=self.total_verses,
+            legacy_passage_map_loader=self.repo.get_legacy_passage_start_verse_map,
+        )
         self.state: AppState = self.store.load()
-        self.scheduler = ReminderScheduler(self.state, total_passages=self.total_passages)
+        self.scheduler = ReminderScheduler(self.state, total_verses=self.total_verses)
         self.scheduler.ensure_initialized(self._now())
         self.store.save(self.state)
 
@@ -56,16 +60,16 @@ class ZakerniAppController(QObject):
         self.quran_font_family = self._load_quran_font()
         self.apply_theme(self.state.settings.theme)
 
-        self._displayed_passage_id: int = self.state.current_passage_id
-        self.reading_window = ReadingWindow(self.quran_font_family, self.total_passages)
+        self._displayed_verse_id: int = self.state.current_verse_id
+        self.reading_window = ReadingWindow(self.quran_font_family, self.total_verses)
         self.reading_window.setWindowIcon(self.icon)
         self._connect_reading_signals()
 
         self.fallback_window: FallbackWindow | None = None
         self.tray = TrayManager(self.icon, self)
-        self.tray.show_passage_requested.connect(self.show_saved_passage)
+        self.tray.show_verse_requested.connect(self.show_saved_verse)
         self.tray.pause_toggle_requested.connect(self.toggle_pause_today)
-        self.tray.saved_requested.connect(self.open_saved_passages)
+        self.tray.saved_requested.connect(self.open_saved_verses)
         self.tray.settings_requested.connect(self.open_settings)
         self.tray.quit_requested.connect(self.quit_app)
 
@@ -103,10 +107,10 @@ class ZakerniAppController(QObject):
         rw.dismiss_clicked.connect(self.on_dismiss)
         rw.browse_prev_clicked.connect(self.on_browse_prev)
         rw.browse_next_clicked.connect(self.on_browse_next)
-        rw.return_to_saved_clicked.connect(self.show_saved_passage)
+        rw.return_to_saved_clicked.connect(self.show_saved_verse)
         rw.bookmark_toggled.connect(self.on_toggle_bookmark)
         rw.font_size_changed.connect(self.on_font_size_changed)
-        rw.open_saved_clicked.connect(self.open_saved_passages)
+        rw.open_saved_clicked.connect(self.open_saved_verses)
         rw.open_jump_clicked.connect(self.open_jump_dialog)
         rw.start_from_here_clicked.connect(self.on_start_from_here)
         rw.pause_toggle_clicked.connect(self.toggle_pause_today)
@@ -117,9 +121,9 @@ class ZakerniAppController(QObject):
         if self.fallback_window is None:
             fb = FallbackWindow()
             fb.setWindowIcon(self.icon)
-            fb.show_passage_clicked.connect(self.show_saved_passage)
+            fb.show_verse_clicked.connect(self.show_saved_verse)
             fb.pause_toggle_clicked.connect(self.toggle_pause_today)
-            fb.saved_clicked.connect(self.open_saved_passages)
+            fb.saved_clicked.connect(self.open_saved_verses)
             fb.settings_clicked.connect(self.open_settings)
             fb.quit_clicked.connect(self.quit_app)
             self.fallback_window = fb
@@ -150,23 +154,23 @@ class ZakerniAppController(QObject):
         if self.fallback_window is not None:
             self.fallback_window.update_status(tip, is_paused)
 
-    def _render_passage_in_window(self, passage_id: int) -> None:
-        self._displayed_passage_id = passage_id
-        passage = self.repo.get_passage(passage_id)
+    def _render_verse_in_window(self, verse_id: int) -> None:
+        self._displayed_verse_id = verse_id
+        verse = self.repo.get_verse(verse_id)
         _tip, badge, is_paused = self.build_status_text()
-        self.reading_window.set_passage(
-            passage=passage,
-            saved_passage_id=self.state.current_passage_id,
-            is_bookmarked=(passage_id in self.state.bookmarks),
+        self.reading_window.set_verse(
+            verse=verse,
+            saved_verse_id=self.state.current_verse_id,
+            is_bookmarked=(verse_id in self.state.bookmarks),
             font_size_pt=self.state.settings.font_size_pt,
             postpone_minutes=self.state.settings.postpone_minutes,
             status_text=badge,
             is_paused=is_paused,
         )
 
-    def show_passage(self, passage_id: int | None = None) -> None:
-        pid = passage_id if passage_id is not None else self.state.current_passage_id
-        self._render_passage_in_window(pid)
+    def show_verse(self, verse_id: int | None = None) -> None:
+        vid = verse_id if verse_id is not None else self.state.current_verse_id
+        self._render_verse_in_window(vid)
         screen = self.app.primaryScreen()
         if screen is not None:
             avail = screen.availableGeometry()
@@ -177,22 +181,22 @@ class ZakerniAppController(QObject):
         self.reading_window.raise_()
         self.reading_window.activateWindow()
 
-    def show_saved_passage(self) -> None:
-        self.show_passage(self.state.current_passage_id)
+    def show_saved_verse(self) -> None:
+        self.show_verse(self.state.current_verse_id)
 
     def _on_tick(self) -> None:
         now = self._now()
         if self.scheduler.is_due(now) and not self.reading_window.isVisible():
-            self.show_saved_passage()
+            self.show_saved_verse()
         self._refresh_status_and_tooltip()
 
     def on_mark_read(self) -> None:
         now = self._now()
-        next_pid = self.scheduler.mark_read(now)
+        next_verse_id = self.scheduler.mark_read(now)
         self.store.save(self.state)
         self._refresh_status_and_tooltip()
         self.reading_window.show_inline_feedback(
-            f"تم تسجيل القراءة. التذكير القادم عند المقطع {to_arabic_indic(next_pid)}."
+            f"تم تسجيل القراءة. الآية التالية {to_arabic_indic(next_verse_id)}."
         )
         self.reading_window.hide()
 
@@ -214,19 +218,19 @@ class ZakerniAppController(QObject):
         self.reading_window.hide()
 
     def on_browse_prev(self) -> None:
-        if self._displayed_passage_id > 1:
-            self._render_passage_in_window(self._displayed_passage_id - 1)
+        if self._displayed_verse_id > 1:
+            self._render_verse_in_window(self._displayed_verse_id - 1)
 
     def on_browse_next(self) -> None:
-        if self._displayed_passage_id < self.total_passages:
-            self._render_passage_in_window(self._displayed_passage_id + 1)
+        if self._displayed_verse_id < self.total_verses:
+            self._render_verse_in_window(self._displayed_verse_id + 1)
 
-    def on_toggle_bookmark(self, passage_id: int) -> None:
-        added = self.scheduler.toggle_bookmark(passage_id)
+    def on_toggle_bookmark(self, verse_id: int) -> None:
+        added = self.scheduler.toggle_bookmark(verse_id)
         self.store.save(self.state)
-        self._render_passage_in_window(self._displayed_passage_id)
+        self._render_verse_in_window(self._displayed_verse_id)
         self.reading_window.show_inline_feedback(
-            "تم حفظ المقطع في المقاطع المحفوظة." if added else "تمت إزالة المقطع من المحفوظات."
+            "تم حفظ الآية في الآيات المحفوظة." if added else "تمت إزالة الآية من المحفوظات."
         )
 
     def on_font_size_changed(self, new_pt: int) -> None:
@@ -244,47 +248,47 @@ class ZakerniAppController(QObject):
         self.store.save(self.state)
         self._refresh_status_and_tooltip()
         if self.reading_window.isVisible():
-            self._render_passage_in_window(self._displayed_passage_id)
+            self._render_verse_in_window(self._displayed_verse_id)
             self.reading_window.show_inline_feedback(msg)
 
-    def open_saved_passages(self) -> None:
-        dlg = SavedPassagesDialog(self.reading_window if self.reading_window.isVisible() else None)
-        passages = self.repo.get_passage_summaries(self.state.bookmarks)
-        dlg.set_passages(passages, self.total_passages)
-        dlg.passage_opened.connect(self.show_passage)
+    def open_saved_verses(self) -> None:
+        dlg = SavedVersesDialog(self.reading_window if self.reading_window.isVisible() else None)
+        verses = self.repo.get_verse_summaries(self.state.bookmarks)
+        dlg.set_verses(verses, self.total_verses)
+        dlg.verse_opened.connect(self.show_verse)
         dlg.bookmark_removed.connect(self._remove_bookmark_from_dialog)
         dlg.exec()
 
-    def _remove_bookmark_from_dialog(self, passage_id: int) -> None:
-        self.scheduler.remove_bookmark(passage_id)
+    def _remove_bookmark_from_dialog(self, verse_id: int) -> None:
+        self.scheduler.remove_bookmark(verse_id)
         self.store.save(self.state)
-        if self.reading_window.isVisible() and self._displayed_passage_id == passage_id:
-            self._render_passage_in_window(passage_id)
+        if self.reading_window.isVisible() and self._displayed_verse_id == verse_id:
+            self._render_verse_in_window(verse_id)
 
     def open_jump_dialog(self) -> None:
-        cur_p = self.repo.get_passage(self._displayed_passage_id)
+        cur_verse = self.repo.get_verse(self._displayed_verse_id)
         dlg = JumpToVerseDialog(
             self.repo.get_surahs(),
-            current_surah=cur_p.surah_id,
-            current_ayah=cur_p.start_ayah,
+            current_surah=cur_verse.surah_id,
+            current_ayah=cur_verse.ayah_number,
             parent=self.reading_window,
         )
         if dlg.exec():
             surah_id, ayah = dlg.selected_surah_ayah()
-            pid = self.repo.find_passage_by_surah_ayah(surah_id, ayah)
-            self.show_passage(pid)
+            verse_id = self.repo.find_verse_by_surah_ayah(surah_id, ayah)
+            self.show_verse(verse_id)
 
-    def on_start_from_here(self, passage_id: int) -> None:
-        target = self.repo.get_passage(passage_id)
-        saved = self.repo.get_passage(self.state.current_passage_id)
-        target_lbl = format_ayah_ref(target.surah_name_ar, target.start_ayah, target.end_ayah)
-        saved_lbl = format_ayah_ref(saved.surah_name_ar, saved.start_ayah, saved.end_ayah)
+    def on_start_from_here(self, verse_id: int) -> None:
+        target = self.repo.get_verse(verse_id)
+        saved = self.repo.get_verse(self.state.current_verse_id)
+        target_lbl = format_ayah_ref(target.surah_name_ar, target.ayah_number)
+        saved_lbl = format_ayah_ref(saved.surah_name_ar, saved.ayah_number)
         dlg = ConfirmStartHereDialog(target_lbl, saved_lbl, parent=self.reading_window)
         if dlg.exec():
-            self.scheduler.set_reading_position(passage_id)
+            self.scheduler.set_reading_position(verse_id)
             self.store.save(self.state)
-            self._render_passage_in_window(passage_id)
-            self.reading_window.show_inline_feedback("تم تحديث موضع القراءة المحفوظ إلى هذا الموضع.")
+            self._render_verse_in_window(verse_id)
+            self.reading_window.show_inline_feedback("تم تحديث موضع القراءة المحفوظ إلى هذه الآية.")
 
     def open_settings(self) -> None:
         parent = self.reading_window if self.reading_window.isVisible() else None
@@ -304,11 +308,11 @@ class ZakerniAppController(QObject):
         self.apply_theme(new_settings.theme)
         self._refresh_status_and_tooltip()
         if self.reading_window.isVisible():
-            self._render_passage_in_window(self._displayed_passage_id)
+            self._render_verse_in_window(self._displayed_verse_id)
             self.reading_window.show_inline_feedback("تم حفظ الإعدادات.")
 
     def open_sources_dialog(self) -> None:
-        dlg = AboutSourcesDialog(self.repo.get_meta(), parent=self.reading_window)
+        dlg = AboutSourcesDialog(self.repo.get_meta(), self.total_verses, parent=self.reading_window)
         dlg.exec()
 
     def quit_app(self) -> None:

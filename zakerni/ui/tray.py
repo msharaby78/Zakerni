@@ -6,9 +6,9 @@ from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 
 class TrayManager(QObject):
-    """Manage standard Windows tray icon, ordered context menu, and accurate tooltip."""
+    """Manage the standard tray icon, ordered menu, and accurate tooltip."""
 
-    show_passage_requested = Signal()
+    show_verse_requested = Signal()
     pause_toggle_requested = Signal()
     saved_requested = Signal()
     settings_requested = Signal()
@@ -21,19 +21,16 @@ class TrayManager(QObject):
         self.menu = QMenu()
         self.menu.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
 
-        # Exact order from requirements:
-        # 1. show a passage now
-        # 2. pause/resume for today
-        # 3. saved passages
-        # 4. settings
-        # 5. quit
-        self.act_show = QAction("عرض مقطع الآن", self.menu)
+        # Required five-item order:
+        # 1. show a verse now  2. pause/resume today  3. saved verses
+        # 4. settings          5. quit
+        self.act_show = QAction("عرض آية الآن", self.menu)
         self.act_pause = QAction("إيقاف مؤقت لبقية اليوم", self.menu)
-        self.act_saved = QAction("المقاطع المحفوظة", self.menu)
+        self.act_saved = QAction("الآيات المحفوظة", self.menu)
         self.act_settings = QAction("الإعدادات", self.menu)
         self.act_quit = QAction("إنهاء", self.menu)
 
-        self.act_show.triggered.connect(self.show_passage_requested.emit)
+        self.act_show.triggered.connect(self.show_verse_requested.emit)
         self.act_pause.triggered.connect(self.pause_toggle_requested.emit)
         self.act_saved.triggered.connect(self.saved_requested.emit)
         self.act_settings.triggered.connect(self.settings_requested.emit)
@@ -48,7 +45,7 @@ class TrayManager(QObject):
         self.menu.addAction(self.act_quit)
 
     def try_start(self, force_unavailable: bool = False) -> bool:
-        """Initialize the tray icon; return False if unavailable so fallback window opens."""
+        """Initialize tray icon; return False if unavailable so fallback opens."""
         if force_unavailable or not QSystemTrayIcon.isSystemTrayAvailable():
             return False
         self.tray_icon = QSystemTrayIcon(self._icon, self)
@@ -62,7 +59,7 @@ class TrayManager(QObject):
             QSystemTrayIcon.ActivationReason.Trigger,
             QSystemTrayIcon.ActivationReason.DoubleClick,
         ):
-            self.show_passage_requested.emit()
+            self.show_verse_requested.emit()
 
     def update_state(self, tooltip: str, is_paused: bool) -> None:
         self.act_pause.setText("استئناف التذكير اليوم" if is_paused else "إيقاف مؤقت لبقية اليوم")

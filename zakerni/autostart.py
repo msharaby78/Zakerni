@@ -2,7 +2,23 @@
 
 import logging
 import sys
-import winreg
+
+try:
+    import winreg
+except ImportError:  # Keep the core app/test suite importable off Windows.
+    class _UnavailableWinReg:
+        HKEY_CURRENT_USER = object()
+        KEY_READ = 0x20019
+        KEY_SET_VALUE = 0x0002
+        REG_SZ = 1
+
+        @staticmethod
+        def _unavailable(*_args, **_kwargs):
+            raise OSError("Windows registry is only available on Windows")
+
+        CreateKey = OpenKey = SetValueEx = QueryValueEx = DeleteValue = _unavailable
+
+    winreg = _UnavailableWinReg()  # type: ignore[assignment]
 
 logger = logging.getLogger("zakerni.autostart")
 

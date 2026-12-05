@@ -3,6 +3,7 @@
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QFont, QKeySequence, QShortcut, QTextBlockFormat, QTextCursor
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QComboBox,
     QFrame,
     QHBoxLayout,
@@ -19,16 +20,17 @@ from PySide6.QtWidgets import (
 
 from zakerni.arabic import (
     format_ayah_ref,
+    format_count_ar,
     format_juz_label,
     format_verse_for_display,
     to_arabic_indic,
 )
-from zakerni.db import PassageDetail
+from zakerni.db import VerseDetail
 from zakerni.state import MAX_FONT_SIZE, MIN_FONT_SIZE, POSTPONE_OPTIONS
 
 
 class ReadingWindow(QMainWindow):
-    """Calm, manuscript-inspired reading surface with clear read / postpone / dismiss choices."""
+    """Calm, RTL reading surface with one ayah and explicit read/postpone/dismiss choices."""
 
     mark_read_clicked = Signal()
     postpone_clicked = Signal(int)
@@ -45,12 +47,12 @@ class ReadingWindow(QMainWindow):
     open_settings_clicked = Signal()
     open_sources_clicked = Signal()
 
-    def __init__(self, quran_font_family: str, total_passages: int, parent: QWidget | None = None) -> None:
+    def __init__(self, quran_font_family: str, total_verses: int, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._quran_font_family = quran_font_family
-        self._total_passages = total_passages
-        self._current_passage: PassageDetail | None = None
-        self._saved_passage_id: int = 1
+        self._total_verses = total_verses
+        self._current_verse: VerseDetail | None = None
+        self._saved_verse_id: int = 1
         self._font_size_pt: int = 22
         self._is_bookmarked: bool = False
         self._is_paused: bool = False
@@ -67,8 +69,13 @@ class ReadingWindow(QMainWindow):
         self._build_ui()
         self._setup_shortcuts()
 
+    @staticmethod
+    def _rtl_row(layout: QBoxLayout) -> None:
+        layout.setDirection(QBoxLayout.Direction.RightToLeft)
+
     def _build_ui(self) -> None:
         central = QWidget()
+        central.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
         root.setContentsMargins(20, 16, 20, 16)
@@ -76,16 +83,19 @@ class ReadingWindow(QMainWindow):
 
         # 1. Header bar
         header = QHBoxLayout()
+        self._rtl_row(header)
         header.setSpacing(8)
 
         title_col = QVBoxLayout()
         title_col.setSpacing(4)
         self.surah_label = QLabel()
         self.surah_label.setObjectName("SurahTitle")
+        self.surah_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.surah_label.setWordWrap(True)
         title_col.addWidget(self.surah_label)
 
         badges = QHBoxLayout()
+        self._rtl_row(badges)
         badges.setSpacing(8)
         self.juz_badge = QLabel()
         self.juz_badge.setObjectName("MetaBadge")
@@ -94,6 +104,8 @@ class ReadingWindow(QMainWindow):
         self.status_badge = QLabel()
         self.status_badge.setObjectName("MetaBadge")
         self.status_badge.setVisible(False)
+        for label in (self.juz_badge, self.progress_badge, self.status_badge):
+            label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         badges.addWidget(self.juz_badge)
         badges.addWidget(self.progress_badge)
         badges.addWidget(self.status_badge)
@@ -102,8 +114,9 @@ class ReadingWindow(QMainWindow):
 
         header.addLayout(title_col, 1)
 
-        # Surface controls: text size (-/+), bookmark toggle, overflow menu (⋮)
+        # Surface controls: text size, saved verse toggle, and overflow menu.
         controls = QHBoxLayout()
+        self._rtl_row(controls)
         controls.setSpacing(6)
 
         self.font_dec_btn = QPushButton("أ−")
@@ -119,7 +132,7 @@ class ReadingWindow(QMainWindow):
         self.font_inc_btn.clicked.connect(lambda: self._adjust_font(+2))
 
         self.bookmark_btn = QPushButton("حفظ")
-        self.bookmark_btn.setToolTip("حفظ المقطع في المقاطع المحفوظة")
+        self.bookmark_btn.setToolTip("حفظ هذه الآية في الآيات المحفوظة")
         self.bookmark_btn.clicked.connect(self._on_bookmark_clicked)
 
         self.overflow_btn = QToolButton()
@@ -132,9 +145,9 @@ class ReadingWindow(QMainWindow):
         self.overflow_menu = QMenu(self)
         self.overflow_menu.setObjectName("OverflowMenu")
         self.overflow_menu.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.act_saved = QAction("المقاطع المحفوظة", self)
+        self.act_saved = QAction("الآيات المحفوظة", self)
         self.act_jump = QAction("الانتقال إلى سورة وآية...", self)
-        self.act_start_here = QAction("البدء من هذا الموضع...", self)
+        self.act_start_here = QAction("البدء من هذه الآية...", self)
         self.act_pause = QAction("إيقاف مؤقت لبقية اليوم", self)
         self.act_settings = QAction("الإعدادات", self)
         self.act_sources = QAction("عن المصادر", self)
@@ -168,8 +181,10 @@ class ReadingWindow(QMainWindow):
         self.browse_banner = QFrame()
         self.browse_banner.setObjectName("Banner")
         browse_layout = QHBoxLayout(self.browse_banner)
+        self._rtl_row(browse_layout)
         browse_layout.setContentsMargins(12, 8, 12, 8)
         self.browse_label = QLabel()
+        self.browse_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.browse_label.setWordWrap(True)
         self.browse_label.setStyleSheet("background: transparent; font-weight: 600;")
         self.return_btn = QPushButton("العودة لموضع القراءة")
@@ -182,19 +197,21 @@ class ReadingWindow(QMainWindow):
         self.feedback_banner = QFrame()
         self.feedback_banner.setObjectName("Banner")
         fb_layout = QHBoxLayout(self.feedback_banner)
+        self._rtl_row(fb_layout)
         fb_layout.setContentsMargins(12, 6, 12, 6)
         self.feedback_label = QLabel()
+        self.feedback_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.feedback_label.setStyleSheet("background: transparent; font-weight: 600;")
         self.feedback_label.setWordWrap(True)
         fb_layout.addWidget(self.feedback_label)
         self.feedback_banner.setVisible(False)
         root.addWidget(self.feedback_banner)
 
-        # 3. Main reading splitter: Quran card + Tafsir card
+        # 3. Main reading splitter: exactly one Quran verse + its full tafsir block
         splitter = QSplitter(Qt.Orientation.Vertical)
         splitter.setChildrenCollapsible(False)
+        splitter.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
 
-        # Quran card
         quran_card = QFrame()
         quran_card.setObjectName("Card")
         qc_layout = QVBoxLayout(quran_card)
@@ -206,20 +223,21 @@ class ReadingWindow(QMainWindow):
         self.quran_view.setReadOnly(True)
         self.quran_view.setMinimumHeight(90)
         self.quran_view.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.quran_view.setAccessibleName("نص المقطع القرآني")
+        self.quran_view.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.quran_view.setAccessibleName("نص الآية القرآنية")
         qc_layout.addWidget(self.quran_view, 1)
 
         browse_row = QHBoxLayout()
+        self._rtl_row(browse_row)
         browse_row.setSpacing(8)
-        # In RTL layout: first widget sits on the RIGHT (previous in reading order)
-        self.prev_btn = QPushButton("→ المقطع السابق")
+        self.prev_btn = QPushButton("→ الآية السابقة")
         self.prev_btn.setObjectName("QuietButton")
-        self.prev_btn.setToolTip("تصفح المقطع السابق (Alt+Right)")
+        self.prev_btn.setToolTip("تصفح الآية السابقة (Alt+Right)")
         self.prev_btn.clicked.connect(self.browse_prev_clicked.emit)
 
-        self.next_btn = QPushButton("المقطع التالي ←")
+        self.next_btn = QPushButton("الآية التالية ←")
         self.next_btn.setObjectName("QuietButton")
-        self.next_btn.setToolTip("تصفح المقطع التالي (Alt+Left)")
+        self.next_btn.setToolTip("تصفح الآية التالية (Alt+Left)")
         self.next_btn.clicked.connect(self.browse_next_clicked.emit)
 
         browse_row.addWidget(self.prev_btn)
@@ -227,7 +245,6 @@ class ReadingWindow(QMainWindow):
         browse_row.addWidget(self.next_btn)
         qc_layout.addLayout(browse_row)
 
-        # Tafsir card
         tafsir_card = QFrame()
         tafsir_card.setObjectName("TafsirCard")
         tc_layout = QVBoxLayout(tafsir_card)
@@ -235,10 +252,13 @@ class ReadingWindow(QMainWindow):
         tc_layout.setSpacing(6)
 
         tafsir_head = QHBoxLayout()
+        self._rtl_row(tafsir_head)
         self.tafsir_heading = QLabel("التفسير الميسر")
         self.tafsir_heading.setObjectName("SectionHeading")
+        self.tafsir_heading.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.tafsir_more_cue = QLabel("مرّر لأسفل لقراءة باقي التفسير ↓")
         self.tafsir_more_cue.setObjectName("MutedLabel")
+        self.tafsir_more_cue.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.tafsir_more_cue.setVisible(False)
         tafsir_head.addWidget(self.tafsir_heading)
         tafsir_head.addStretch()
@@ -250,7 +270,8 @@ class ReadingWindow(QMainWindow):
         self.tafsir_view.setReadOnly(True)
         self.tafsir_view.setMinimumHeight(65)
         self.tafsir_view.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.tafsir_view.setAccessibleName("التفسير الميسر")
+        self.tafsir_view.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.tafsir_view.setAccessibleName("التفسير الميسر الكامل للآية أو مجموعة الآيات")
         self.tafsir_view.verticalScrollBar().valueChanged.connect(self._update_tafsir_cue)
         self.tafsir_view.verticalScrollBar().rangeChanged.connect(lambda _a, _b: self._update_tafsir_cue())
         tc_layout.addWidget(self.tafsir_view, 1)
@@ -261,16 +282,18 @@ class ReadingWindow(QMainWindow):
         splitter.setStretchFactor(1, 2)
         root.addWidget(splitter, 1)
 
-        # 4. Single clear decision bar
+        # 4. One clear decision bar
         decision_bar = QHBoxLayout()
+        self._rtl_row(decision_bar)
         decision_bar.setSpacing(10)
 
-        self.read_btn = QPushButton("قرأت هذا المقطع")
+        self.read_btn = QPushButton("قرأت هذه الآية")
         self.read_btn.setObjectName("PrimaryButton")
         self.read_btn.setDefault(True)
         self.read_btn.clicked.connect(self.mark_read_clicked.emit)
 
         self.postpone_combo = QComboBox()
+        self._prepare_combo(self.postpone_combo)
         self.postpone_combo.setAccessibleName("مدة التأجيل بالدقائق")
         for mins in POSTPONE_OPTIONS:
             self.postpone_combo.addItem(f"{to_arabic_indic(mins)} دقيقة", mins)
@@ -301,6 +324,17 @@ class ReadingWindow(QMainWindow):
         self.setTabOrder(self.font_inc_btn, self.bookmark_btn)
         self.setTabOrder(self.bookmark_btn, self.overflow_btn)
 
+    @staticmethod
+    def _prepare_combo(combo: QComboBox) -> None:
+        combo.setObjectName("ModernCombo")
+        combo.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        combo.setEditable(False)
+        combo.setMinimumContentsLength(7)
+        combo.setMaxVisibleItems(12)
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        combo.view().setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        combo.view().setTextElideMode(Qt.TextElideMode.ElideNone)
+
     def _setup_shortcuts(self) -> None:
         QShortcut(QKeySequence("Ctrl++"), self, activated=lambda: self._adjust_font(+2))
         QShortcut(QKeySequence("Ctrl+="), self, activated=lambda: self._adjust_font(+2))
@@ -320,28 +354,26 @@ class ReadingWindow(QMainWindow):
                 return
         super().keyPressEvent(event)
 
-    def set_passage(
+    def set_verse(
         self,
-        passage: PassageDetail,
-        saved_passage_id: int,
+        verse: VerseDetail,
+        saved_verse_id: int,
         is_bookmarked: bool,
         font_size_pt: int,
         postpone_minutes: int,
         status_text: str | None = None,
         is_paused: bool = False,
     ) -> None:
-        self._current_passage = passage
-        self._saved_passage_id = saved_passage_id
+        self._current_verse = verse
+        self._saved_verse_id = saved_verse_id
         self._is_bookmarked = is_bookmarked
         self._font_size_pt = font_size_pt
         self._is_paused = is_paused
 
-        self.surah_label.setText(
-            format_ayah_ref(passage.surah_name_ar, passage.start_ayah, passage.end_ayah)
-        )
-        self.juz_badge.setText(format_juz_label(passage.juz_start, passage.juz_end))
+        self.surah_label.setText(format_ayah_ref(verse.surah_name_ar, verse.ayah_number))
+        self.juz_badge.setText(format_juz_label(verse.juz_number))
         self.progress_badge.setText(
-            f"المقطع {to_arabic_indic(passage.id)} من {to_arabic_indic(self._total_passages)}"
+            f"الآية {to_arabic_indic(verse.id)} من {format_count_ar(self._total_verses)}"
         )
 
         if status_text:
@@ -353,39 +385,32 @@ class ReadingWindow(QMainWindow):
         self.act_pause.setText("استئناف التذكير اليوم" if is_paused else "إيقاف مؤقت لبقية اليوم")
         self._update_bookmark_button()
 
-        # Postpone combo sync
         idx = self.postpone_combo.findData(postpone_minutes)
         if idx >= 0:
             self.postpone_combo.setCurrentIndex(idx)
 
-        # Browse banner if viewing away from saved position
-        is_browsing = passage.id != saved_passage_id
+        is_browsing = verse.id != saved_verse_id
         self.browse_banner.setVisible(is_browsing)
         if is_browsing:
             self.browse_label.setText(
-                f"أنت تتصفح المقطع {to_arabic_indic(passage.id)} — موضع قراءتك المحفوظ هو المقطع {to_arabic_indic(saved_passage_id)}."
+                f"أنت تتصفح الآية {to_arabic_indic(verse.id)} — "
+                f"موضع قراءتك المحفوظ هو الآية {to_arabic_indic(saved_verse_id)}."
             )
 
-        self.prev_btn.setEnabled(passage.id > 1)
-        self.next_btn.setEnabled(passage.id < self._total_passages)
+        self.prev_btn.setEnabled(verse.id > 1)
+        self.next_btn.setEnabled(verse.id < self._total_verses)
 
-        self._render_quran_and_tafsir()
+        self._render_verse_and_tafsir()
 
-    def _render_quran_and_tafsir(self) -> None:
-        if self._current_passage is None:
+    def _render_verse_and_tafsir(self) -> None:
+        if self._current_verse is None:
             return
-        p = self._current_passage
+        verse = self._current_verse
 
-        # Quran text with bundled Amiri Quran font and layout-only guards
+        # Display-only guards/marker; the read-only Quran database text is untouched.
         q_font = QFont(self._quran_font_family, self._font_size_pt)
         q_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.0)
         self.quran_view.setFont(q_font)
-
-        verse_strings = [
-            format_verse_for_display(v.text_uthmani, v.ayah_number)
-            for v in p.verses
-        ]
-        full_quran = " ".join(verse_strings)
 
         self.quran_view.clear()
         cursor = self.quran_view.textCursor()
@@ -394,35 +419,35 @@ class ReadingWindow(QMainWindow):
         blk_fmt.setAlignment(Qt.AlignmentFlag.AlignRight)
         blk_fmt.setLineHeight(175.0, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
         cursor.setBlockFormat(blk_fmt)
-        cursor.insertText(full_quran)
+        cursor.insertText(format_verse_for_display(verse.text_uthmani, verse.ayah_number))
         self.quran_view.moveCursor(QTextCursor.MoveOperation.Start)
 
-        # Tafsir text using Windows system font (slightly scaled relative to Quran size, min 11pt)
+        # Keep the complete stored explanation for the verse's tafsir block, even
+        # when that block covers a group of verses. Never split or paraphrase it.
         t_pt = max(11, min(18, int(round(self._font_size_pt * 0.56))))
         t_font = QFont(self.font())
         t_font.setPointSize(t_pt)
         t_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.0)
         self.tafsir_view.setFont(t_font)
-
         self.tafsir_view.clear()
+
+        block = verse.tafsir_block
+        if block.start_ayah == block.end_ayah:
+            cite = f"الآية {to_arabic_indic(block.start_ayah)} ({verse.surah_name_ar}): "
+        else:
+            cite = (
+                f"الآيات {to_arabic_indic(block.start_ayah)}–{to_arabic_indic(block.end_ayah)} "
+                f"({verse.surah_name_ar}): "
+            )
+
         t_cursor = self.tafsir_view.textCursor()
         t_fmt = QTextBlockFormat()
         t_fmt.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         t_fmt.setAlignment(Qt.AlignmentFlag.AlignRight)
         t_fmt.setLineHeight(175.0, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
         t_fmt.setBottomMargin(8)
-
-        for idx, tb in enumerate(p.tafsir_blocks):
-            if idx > 0:
-                t_cursor.insertBlock(t_fmt)
-            else:
-                t_cursor.setBlockFormat(t_fmt)
-            if tb.start_ayah == tb.end_ayah:
-                cite = f"الآية {to_arabic_indic(tb.start_ayah)} ({p.surah_name_ar}): "
-            else:
-                cite = f"الآيات {to_arabic_indic(tb.start_ayah)}–{to_arabic_indic(tb.end_ayah)} ({p.surah_name_ar}): "
-            t_cursor.insertText(f"{cite}{tb.text_muyassar}")
-
+        t_cursor.setBlockFormat(t_fmt)
+        t_cursor.insertText(f"{cite}{block.text_muyassar}")
         self.tafsir_view.moveCursor(QTextCursor.MoveOperation.Start)
         QTimer.singleShot(0, self._update_tafsir_cue)
 
@@ -436,7 +461,7 @@ class ReadingWindow(QMainWindow):
 
     def _update_bookmark_button(self) -> None:
         if self._is_bookmarked:
-            self.bookmark_btn.setText("محفوظ")
+            self.bookmark_btn.setText("محفوظة")
             self.bookmark_btn.setObjectName("ActiveBookmark")
         else:
             self.bookmark_btn.setText("حفظ")
@@ -451,20 +476,20 @@ class ReadingWindow(QMainWindow):
         clamped = max(MIN_FONT_SIZE, min(MAX_FONT_SIZE, new_pt))
         if clamped != self._font_size_pt:
             self._font_size_pt = clamped
-            self._render_quran_and_tafsir()
+            self._render_verse_and_tafsir()
             self.font_size_changed.emit(clamped)
 
     def _on_bookmark_clicked(self) -> None:
-        if self._current_passage:
-            self.bookmark_toggled.emit(self._current_passage.id)
+        if self._current_verse:
+            self.bookmark_toggled.emit(self._current_verse.id)
 
     def _on_postpone_clicked(self) -> None:
         mins = int(self.postpone_combo.currentData())
         self.postpone_clicked.emit(mins)
 
     def _on_start_here(self) -> None:
-        if self._current_passage:
-            self.start_from_here_clicked.emit(self._current_passage.id)
+        if self._current_verse:
+            self.start_from_here_clicked.emit(self._current_verse.id)
 
     def show_inline_feedback(self, message: str, duration_ms: int = 3500) -> None:
         self.feedback_label.setText(message)

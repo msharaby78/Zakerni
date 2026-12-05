@@ -23,9 +23,9 @@ def main() -> int:
 
     try:
         controller = ZakerniAppController(app)
-        guard.activation_requested.connect(controller.show_saved_passage)
+        guard.activation_requested.connect(controller.show_saved_verse)
         # On first start (or explicit manual launch), show the current passage quietly
-        controller.show_saved_passage()
+        controller.show_saved_verse()
         exit_code = app.exec()
         return exit_code
     finally:

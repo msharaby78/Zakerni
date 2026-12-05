@@ -7,12 +7,13 @@ import logging
 import os
 from pathlib import Path
 import tempfile
+from typing import Callable
 
 from zakerni.paths import state_file_path
 
 logger = logging.getLogger("zakerni.state")
 
-CURRENT_SCHEMA_VERSION = 2
+CURRENT_SCHEMA_VERSION = 3
 
 MIN_INTERVAL_MINUTES = 5
 MAX_INTERVAL_MINUTES = 720
@@ -133,7 +134,7 @@ class Settings:
 @dataclass
 class AppState:
     schema_version: int = CURRENT_SCHEMA_VERSION
-    current_passage_id: int = 1
+    current_verse_id: int = 1
     bookmarks: list[int] = field(default_factory=list)
     paused_until_date: str | None = None
     snoozed_until_iso: str | None = None
@@ -141,31 +142,68 @@ class AppState:
     settings: Settings = field(default_factory=Settings)
 
     @classmethod
-    def from_dict(cls, raw: dict | None, total_passages: int = 599) -> "AppState":
+    def from_dict(
+        cls,
+        raw: dict | None,
+        total_verses: int = 6236,
+        legacy_passage_to_verse: dict[int, int] | None = None,
+    ) -> "AppState":
+        """Load current verse-based state, migrating older passage-based JSON once.
+
+        In schema v2, ``current_passage_id`` and ``bookmarks`` were passage IDs.
+        They are translated through the database's legacy map and immediately
+        persisted as verse IDs by StateStore.save. Unknown old IDs safely reset
+        to the first verse instead of guessing a position.
+        """
         if not isinstance(raw, dict):
             return cls()
 
-        # Support migrating from hypothetical v1 field names if encountered
-        raw_pid = raw.get("current_passage_id", raw.get("passage_index", 1))
         try:
-            pid = int(raw_pid)
+            raw_version = int(raw.get("schema_version", 0))
         except (TypeError, ValueError):
-            pid = 1
-        if not (1 <= pid <= total_passages):
-            pid = 1
+            raw_version = 0
+        verse_schema = raw_version >= CURRENT_SCHEMA_VERSION or "current_verse_id" in raw
+        legacy_map = legacy_passage_to_verse or {}
 
-        raw_bm = raw.get("bookmarks", [])
+        if verse_schema:
+            raw_id = raw.get("current_verse_id", 1)
+            raw_bookmarks = raw.get("bookmarks", [])
+            position_is_verse = True
+        else:
+            raw_id = raw.get("current_passage_id", raw.get("passage_index", 1))
+            raw_bookmarks = raw.get("bookmarks", [])
+            position_is_verse = False
+
+        try:
+            stored_id = int(raw_id)
+        except (TypeError, ValueError):
+            stored_id = 1
+        if position_is_verse:
+            verse_id = stored_id if 1 <= stored_id <= total_verses else 1
+        else:
+            verse_id = legacy_map.get(stored_id, 1)
+            if not (1 <= verse_id <= total_verses):
+                verse_id = 1
+
         bookmarks: list[int] = []
-        if isinstance(raw_bm, list):
+        if isinstance(raw_bookmarks, list):
             seen: set[int] = set()
-            for item in raw_bm:
+            for item in raw_bookmarks:
                 try:
-                    b_id = int(item)
-                    if 1 <= b_id <= total_passages and b_id not in seen:
-                        seen.add(b_id)
-                        bookmarks.append(b_id)
+                    item_id = int(item)
                 except (TypeError, ValueError):
                     continue
+                if position_is_verse:
+                    verse_bookmark = item_id
+                else:
+                    verse_bookmark = legacy_map.get(item_id)
+                if (
+                    verse_bookmark is not None
+                    and 1 <= verse_bookmark <= total_verses
+                    and verse_bookmark not in seen
+                ):
+                    seen.add(verse_bookmark)
+                    bookmarks.append(verse_bookmark)
 
         paused_date = raw.get("paused_until_date")
         if paused_date is not None:
@@ -186,13 +224,13 @@ class AppState:
                 return None
 
         settings_raw = raw.get("settings")
-        # Also accept flat legacy keys if schema_version == 1
+        # Also accept flat legacy keys if schema_version == 1.
         if settings_raw is None and any(k in raw for k in ("interval_minutes", "theme", "font_size_pt")):
             settings_raw = raw
 
         return cls(
             schema_version=CURRENT_SCHEMA_VERSION,
-            current_passage_id=pid,
+            current_verse_id=verse_id,
             bookmarks=bookmarks,
             paused_until_date=paused_date,
             snoozed_until_iso=_opt_iso("snoozed_until_iso"),
@@ -204,16 +242,43 @@ class AppState:
 class StateStore:
     """Atomic JSON persistence in %LOCALAPPDATA%\\Zakerni\\state.json."""
 
-    def __init__(self, data_dir: Path | None = None, total_passages: int = 599) -> None:
+    def __init__(
+        self,
+        data_dir: Path | None = None,
+        total_verses: int = 6236,
+        legacy_passage_to_verse: dict[int, int] | None = None,
+        legacy_passage_map_loader: Callable[[], dict[int, int]] | None = None,
+    ) -> None:
         self.path = state_file_path(data_dir)
-        self.total_passages = total_passages
+        self.total_verses = total_verses
+        self.legacy_passage_to_verse = legacy_passage_to_verse or {}
+        self.legacy_passage_map_loader = legacy_passage_map_loader
 
     def load(self) -> AppState:
         if not self.path.exists():
             return AppState()
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
-            return AppState.from_dict(raw, total_passages=self.total_passages)
+            try:
+                raw_version = int(raw.get("schema_version", 0)) if isinstance(raw, dict) else 0
+            except (TypeError, ValueError):
+                raw_version = 0
+            is_legacy_position = (
+                isinstance(raw, dict)
+                and "current_verse_id" not in raw
+                and raw_version < CURRENT_SCHEMA_VERSION
+            )
+            if (
+                is_legacy_position
+                and not self.legacy_passage_to_verse
+                and self.legacy_passage_map_loader is not None
+            ):
+                self.legacy_passage_to_verse = self.legacy_passage_map_loader()
+            return AppState.from_dict(
+                raw,
+                total_verses=self.total_verses,
+                legacy_passage_to_verse=self.legacy_passage_to_verse,
+            )
         except Exception as exc:
             logger.error("Corrupt state file at %s (%s); backing up and resetting safely.", self.path, exc)
             backup = self.path.with_name(f"state.corrupt.{int(datetime.now().timestamp())}.json")
@@ -243,9 +308,9 @@ class StateStore:
 class ReminderScheduler:
     """Pure scheduling and reading-position state transitions."""
 
-    def __init__(self, state: AppState, total_passages: int = 599) -> None:
+    def __init__(self, state: AppState, total_verses: int = 6236) -> None:
         self.state = state
-        self.total_passages = total_passages
+        self.total_verses = total_verses
 
     @staticmethod
     def is_in_quiet_hours(now: datetime, settings: Settings) -> bool:
@@ -326,16 +391,16 @@ class ReminderScheduler:
         return fire_dt <= now
 
     def mark_read(self, now: datetime) -> int:
-        """Advance reading position to the next passage and schedule next interval."""
-        next_pid = self.state.current_passage_id + 1
-        if next_pid > self.total_passages:
-            next_pid = 1
-        self.state.current_passage_id = next_pid
+        """Advance one verse, wrapping after the final verse, and schedule next interval."""
+        next_verse_id = self.state.current_verse_id + 1
+        if next_verse_id > self.total_verses:
+            next_verse_id = 1
+        self.state.current_verse_id = next_verse_id
         self.state.snoozed_until_iso = None
         self.state.next_due_iso = (
             now + timedelta(minutes=self.state.settings.interval_minutes)
         ).isoformat(timespec="seconds")
-        return next_pid
+        return next_verse_id
 
     def postpone(self, now: datetime, minutes: int | None = None) -> datetime:
         """Snooze without advancing the saved reading position."""
@@ -363,21 +428,21 @@ class ReminderScheduler:
                     now + timedelta(minutes=self.state.settings.interval_minutes)
                 ).isoformat(timespec="seconds")
 
-    def set_reading_position(self, passage_id: int) -> None:
-        if not (1 <= passage_id <= self.total_passages):
-            raise ValueError(f"Passage id out of range: {passage_id}")
-        self.state.current_passage_id = passage_id
+    def set_reading_position(self, verse_id: int) -> None:
+        if not (1 <= verse_id <= self.total_verses):
+            raise ValueError(f"Verse id out of range: {verse_id}")
+        self.state.current_verse_id = verse_id
 
-    def toggle_bookmark(self, passage_id: int) -> bool:
-        if passage_id in self.state.bookmarks:
-            self.state.bookmarks.remove(passage_id)
+    def toggle_bookmark(self, verse_id: int) -> bool:
+        if verse_id in self.state.bookmarks:
+            self.state.bookmarks.remove(verse_id)
             return False
-        self.state.bookmarks.append(passage_id)
+        self.state.bookmarks.append(verse_id)
         return True
 
-    def remove_bookmark(self, passage_id: int) -> None:
-        if passage_id in self.state.bookmarks:
-            self.state.bookmarks.remove(passage_id)
+    def remove_bookmark(self, verse_id: int) -> None:
+        if verse_id in self.state.bookmarks:
+            self.state.bookmarks.remove(verse_id)
 
     def apply_settings(self, new_settings: Settings, now: datetime) -> None:
         old_interval = self.state.settings.interval_minutes

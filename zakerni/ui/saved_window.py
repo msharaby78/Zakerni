@@ -1,4 +1,4 @@
-"""Saved Passages (المقاطع المحفوظة) dialog."""
+"""Saved Verses (الآيات المحفوظة) dialog."""
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -12,19 +12,19 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from zakerni.arabic import format_ayah_ref, format_juz_label, to_arabic_indic
-from zakerni.db import PassageDetail
+from zakerni.arabic import format_ayah_ref, format_count_ar, format_juz_label, to_arabic_indic
+from zakerni.db import VerseDetail
 
 
-class SavedPassagesDialog(QDialog):
-    """Display, open, and remove bookmarked passages."""
+class SavedVersesDialog(QDialog):
+    """Display, open, and remove saved individual verses."""
 
-    passage_opened = Signal(int)
+    verse_opened = Signal(int)
     bookmark_removed = Signal(int)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("المقاطع المحفوظة — ذكرني")
+        self.setWindowTitle("الآيات المحفوظة — ذكرني")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.setMinimumSize(460, 400)
         self.resize(520, 440)
@@ -33,29 +33,32 @@ class SavedPassagesDialog(QDialog):
         root.setSpacing(12)
         root.setContentsMargins(20, 18, 20, 18)
 
-        title = QLabel("المقاطع المحفوظة")
+        title = QLabel("الآيات المحفوظة")
         title.setObjectName("SectionHeading")
+        title.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         root.addWidget(title)
 
         self.empty_label = QLabel(
-            "لا توجد مقاطع محفوظة بعد.\n"
-            "يمكنك حفظ أي مقطع من شاشة القراءة للرجوع إليه لاحقاً."
+            "لا توجد آيات محفوظة بعد.\n"
+            "يمكنك حفظ أي آية من شاشة القراءة للرجوع إليها لاحقاً."
         )
-        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.empty_label.setWordWrap(True)
         self.empty_label.setObjectName("MutedLabel")
         root.addWidget(self.empty_label, 1)
 
         self.list_widget = QListWidget()
-        self.list_widget.setAccessibleName("قائمة المقاطع المحفوظة")
+        self.list_widget.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.list_widget.setAccessibleName("قائمة الآيات المحفوظة")
         self.list_widget.itemDoubleClicked.connect(self._on_open_selected)
         self.list_widget.currentRowChanged.connect(self._update_buttons)
         root.addWidget(self.list_widget, 1)
 
         btns = QHBoxLayout()
+        btns.setDirection(QHBoxLayout.Direction.RightToLeft)
         btns.setSpacing(10)
 
-        self.open_btn = QPushButton("فتح المقطع")
+        self.open_btn = QPushButton("فتح الآية")
         self.open_btn.setObjectName("PrimaryButton")
         self.open_btn.setDefault(True)
         self.open_btn.clicked.connect(self._on_open_selected)
@@ -73,24 +76,24 @@ class SavedPassagesDialog(QDialog):
         btns.addWidget(self.close_btn)
         root.addLayout(btns)
 
-    def set_passages(self, passages: list[PassageDetail], total_passages: int) -> None:
+    def set_verses(self, verses: list[VerseDetail], total_verses: int) -> None:
         self.list_widget.clear()
-        has_items = len(passages) > 0
+        has_items = len(verses) > 0
         self.list_widget.setVisible(has_items)
         self.empty_label.setVisible(not has_items)
 
-        for p in passages:
-            ref = format_ayah_ref(p.surah_name_ar, p.start_ayah, p.end_ayah)
-            juz = format_juz_label(p.juz_start, p.juz_end)
-            snippet = p.verses[0].text_uthmani[:65] if p.verses else ""
-            if len(p.verses[0].text_uthmani) > 65:
-                snippet += "…"
+        for verse in verses:
+            ref = format_ayah_ref(verse.surah_name_ar, verse.ayah_number)
+            juz = format_juz_label(verse.juz_number)
+            text = verse.text_uthmani
+            snippet = text[:65] + ("…" if len(text) > 65 else "")
             item_text = (
-                f"{ref}  ({juz} • المقطع {to_arabic_indic(p.id)} من {to_arabic_indic(total_passages)})\n"
-                f"{snippet}"
+                f"{ref}  ({juz} • الآية {to_arabic_indic(verse.id)} "
+                f"من {format_count_ar(total_verses)})\n{snippet}"
             )
             item = QListWidgetItem(item_text)
-            item.setData(Qt.ItemDataRole.UserRole, p.id)
+            item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            item.setData(Qt.ItemDataRole.UserRole, verse.id)
             self.list_widget.addItem(item)
 
         if has_items:
@@ -105,8 +108,8 @@ class SavedPassagesDialog(QDialog):
     def _on_open_selected(self) -> None:
         item = self.list_widget.currentItem()
         if item is not None:
-            pid = int(item.data(Qt.ItemDataRole.UserRole))
-            self.passage_opened.emit(pid)
+            verse_id = int(item.data(Qt.ItemDataRole.UserRole))
+            self.verse_opened.emit(verse_id)
             self.accept()
 
     def _on_remove_selected(self) -> None:
@@ -114,9 +117,9 @@ class SavedPassagesDialog(QDialog):
         item = self.list_widget.currentItem()
         if item is None:
             return
-        pid = int(item.data(Qt.ItemDataRole.UserRole))
+        verse_id = int(item.data(Qt.ItemDataRole.UserRole))
         self.list_widget.takeItem(row)
-        self.bookmark_removed.emit(pid)
+        self.bookmark_removed.emit(verse_id)
         if self.list_widget.count() == 0:
             self.list_widget.setVisible(False)
             self.empty_label.setVisible(True)

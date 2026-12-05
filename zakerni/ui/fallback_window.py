@@ -12,9 +12,9 @@ from PySide6.QtWidgets import (
 
 
 class FallbackWindow(QMainWindow):
-    """Calm fallback control surface ensuring reachability when tray is unavailable."""
+    """RTL fallback controls shown when the system tray is unavailable."""
 
-    show_passage_clicked = Signal()
+    show_verse_clicked = Signal()
     pause_toggle_clicked = Signal()
     saved_clicked = Signal()
     settings_clicked = Signal()
@@ -27,6 +27,7 @@ class FallbackWindow(QMainWindow):
         self.setMinimumWidth(380)
 
         central = QWidget()
+        central.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
         root.setContentsMargins(20, 20, 20, 20)
@@ -34,32 +35,36 @@ class FallbackWindow(QMainWindow):
 
         card = QFrame()
         card.setObjectName("Card")
+        card.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         c_layout = QVBoxLayout(card)
         c_layout.setContentsMargins(16, 16, 16, 16)
         c_layout.setSpacing(10)
 
         title = QLabel("ذكرني — التذكير اليومي بالقرآن الكريم")
         title.setObjectName("SectionHeading")
+        title.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         title.setWordWrap(True)
         c_layout.addWidget(title)
 
         note = QLabel("أيقونة شريط المهام غير متاحة حالياً، لذا تبقى هذه النافذة مفتوحة للوصول السريع.")
         note.setWordWrap(True)
+        note.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         note.setObjectName("MutedLabel")
         c_layout.addWidget(note)
 
         self.status_label = QLabel()
         self.status_label.setWordWrap(True)
+        self.status_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         c_layout.addWidget(self.status_label)
 
-        self.show_btn = QPushButton("عرض مقطع الآن")
+        self.show_btn = QPushButton("عرض آية الآن")
         self.show_btn.setObjectName("PrimaryButton")
-        self.show_btn.clicked.connect(self.show_passage_clicked.emit)
+        self.show_btn.clicked.connect(self.show_verse_clicked.emit)
 
         self.pause_btn = QPushButton("إيقاف مؤقت لبقية اليوم")
         self.pause_btn.clicked.connect(self.pause_toggle_clicked.emit)
 
-        self.saved_btn = QPushButton("المقاطع المحفوظة")
+        self.saved_btn = QPushButton("الآيات المحفوظة")
         self.saved_btn.clicked.connect(self.saved_clicked.emit)
 
         self.settings_btn = QPushButton("الإعدادات")

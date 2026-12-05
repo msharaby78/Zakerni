@@ -4,7 +4,6 @@ from datetime import datetime
 import re
 
 _ARABIC_INDIC_TRANS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
-
 # Trailing Quranic pause / saktah / sajdah marks that belong to the preceding word
 _TRAILING_SIGN_PATTERN = re.compile(r" ([\u06D6-\u06DC\u06E9])")
 # Prefix Rub-el-Hizb mark that belongs to the following word
@@ -16,6 +15,11 @@ def to_arabic_indic(value: int | str) -> str:
     return str(value).translate(_ARABIC_INDIC_TRANS)
 
 
+def format_count_ar(value: int) -> str:
+    """Format an integer with Arabic-Indic digits and the Arabic thousands separator."""
+    return to_arabic_indic(f"{value:,}").replace(",", "٬")
+
+
 def format_time_ar(dt: datetime) -> str:
     """Format a local datetime as plain Arabic 12-hour clock (e.g. ٠٢:٣٠ م)."""
     hour_12 = dt.hour % 12
@@ -25,18 +29,14 @@ def format_time_ar(dt: datetime) -> str:
     return f"{to_arabic_indic(f'{hour_12:02d}:{dt.minute:02d}')} {period}"
 
 
-def format_juz_label(juz_start: int, juz_end: int) -> str:
-    """Return Arabic Juz label, showing both numbers only when crossing a boundary."""
-    if juz_start == juz_end:
-        return f"الجزء {to_arabic_indic(juz_start)}"
-    return f"الجزء {to_arabic_indic(juz_start)} – {to_arabic_indic(juz_end)}"
+def format_juz_label(juz_number: int) -> str:
+    """Return the single juz assigned to one verse."""
+    return f"الجزء {to_arabic_indic(juz_number)}"
 
 
-def format_ayah_ref(surah_name: str, start_ayah: int, end_ayah: int) -> str:
-    """Return Arabic surah and verse or range citation."""
-    if start_ayah == end_ayah:
-        return f"سورة {surah_name} — الآية {to_arabic_indic(start_ayah)}"
-    return f"سورة {surah_name} — الآيات {to_arabic_indic(start_ayah)}–{to_arabic_indic(end_ayah)}"
+def format_ayah_ref(surah_name: str, ayah_number: int) -> str:
+    """Return the citation for exactly one ayah."""
+    return f"سورة {surah_name} — الآية {to_arabic_indic(ayah_number)}"
 
 
 def guard_quran_line_breaks(raw_text: str) -> str:

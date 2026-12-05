@@ -29,7 +29,7 @@ INTERVAL_PRESETS = (15, 30, 45, 60, 90, 120)
 
 
 class SettingsDialog(QDialog):
-    """Unified settings dialog supporting save, cancel, validation, and restore defaults."""
+    """Unified RTL settings dialog supporting save, cancel, validation, and defaults."""
 
     def __init__(self, current_settings: Settings, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -46,21 +46,29 @@ class SettingsDialog(QDialog):
 
         heading = QLabel("إعدادات التذكير والمظهر")
         heading.setObjectName("SectionHeading")
+        heading.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         root.addWidget(heading)
 
         form = QFormLayout()
         form.setSpacing(12)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        form.setFormAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
         # Reminder interval
         interval_row = QHBoxLayout()
+        interval_row.setDirection(QHBoxLayout.Direction.RightToLeft)
         interval_row.setSpacing(8)
         self.interval_combo = QComboBox()
+        self._prepare_combo(self.interval_combo)
         for mins in INTERVAL_PRESETS:
             self.interval_combo.addItem(f"كل {to_arabic_indic(mins)} دقيقة", mins)
         self.interval_combo.addItem("مخصص...", -1)
         self.interval_combo.currentIndexChanged.connect(self._on_interval_mode_changed)
 
         self.custom_interval_spin = QSpinBox()
+        self.custom_interval_spin.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.custom_interval_spin.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.custom_interval_spin.setRange(MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES)
         self.custom_interval_spin.setSuffix(" دقيقة")
         interval_row.addWidget(self.interval_combo, 1)
@@ -69,36 +77,49 @@ class SettingsDialog(QDialog):
 
         # Postpone duration
         self.postpone_combo = QComboBox()
+        self._prepare_combo(self.postpone_combo)
         for mins in POSTPONE_OPTIONS:
             self.postpone_combo.addItem(f"{to_arabic_indic(mins)} دقيقة", mins)
         form.addRow("مدة التأجيل الافتراضية:", self.postpone_combo)
 
         # Quiet hours
         self.quiet_checkbox = QCheckBox("تفعيل ساعات الهدوء (تشمل الفترات الممتدة بعد منتصف الليل)")
+        self.quiet_checkbox.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.quiet_checkbox.toggled.connect(self._on_quiet_toggled)
         form.addRow("", self.quiet_checkbox)
 
         quiet_row = QHBoxLayout()
+        quiet_row.setDirection(QHBoxLayout.Direction.RightToLeft)
         quiet_row.setSpacing(8)
         self.quiet_start_edit = QTimeEdit()
+        self.quiet_start_edit.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.quiet_start_edit.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.quiet_start_edit.setDisplayFormat("HH:mm")
         self.quiet_end_edit = QTimeEdit()
+        self.quiet_end_edit.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.quiet_end_edit.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.quiet_end_edit.setDisplayFormat("HH:mm")
-        quiet_row.addWidget(QLabel("من"))
+        quiet_from = QLabel("من")
+        quiet_to = QLabel("إلى")
+        quiet_from.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        quiet_to.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        quiet_row.addWidget(quiet_from)
         quiet_row.addWidget(self.quiet_start_edit)
-        quiet_row.addWidget(QLabel("إلى"))
+        quiet_row.addWidget(quiet_to)
         quiet_row.addWidget(self.quiet_end_edit)
         quiet_row.addStretch()
         form.addRow("أوقات الهدوء:", quiet_row)
 
         # Appearance
         self.theme_combo = QComboBox()
+        self._prepare_combo(self.theme_combo)
         self.theme_combo.addItem("فاتح (افتراضي)", "light")
         self.theme_combo.addItem("داكن", "dark")
         form.addRow("المظهر:", self.theme_combo)
 
         # Start with Windows
         self.autostart_checkbox = QCheckBox("تشغيل «ذكرني» تلقائياً عند بدء تشغيل ويندوز")
+        self.autostart_checkbox.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         form.addRow("", self.autostart_checkbox)
 
         root.addLayout(form)
@@ -106,15 +127,18 @@ class SettingsDialog(QDialog):
         note = QLabel("تُحفظ الإعدادات محلياً على جهازك فقط. التغيير في المظهر لا يعتمد على سمة ويندوز.")
         note.setWordWrap(True)
         note.setObjectName("MutedLabel")
+        note.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         root.addWidget(note)
 
         self.error_label = QLabel()
         self.error_label.setObjectName("ErrorLabel")
+        self.error_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.error_label.setWordWrap(True)
         self.error_label.setVisible(False)
         root.addWidget(self.error_label)
 
         btns = QHBoxLayout()
+        btns.setDirection(QHBoxLayout.Direction.RightToLeft)
         btns.setSpacing(10)
         self.save_btn = QPushButton("حفظ الإعدادات")
         self.save_btn.setObjectName("PrimaryButton")
@@ -135,6 +159,19 @@ class SettingsDialog(QDialog):
         root.addLayout(btns)
 
         self.load_from_settings(current_settings)
+        for label in self.findChildren(QLabel):
+            label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+    @staticmethod
+    def _prepare_combo(combo: QComboBox) -> None:
+        combo.setObjectName("ModernCombo")
+        combo.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        combo.setEditable(False)
+        combo.setMinimumContentsLength(8)
+        combo.setMaxVisibleItems(12)
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        combo.view().setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        combo.view().setTextElideMode(Qt.TextElideMode.ElideNone)
 
     def load_from_settings(self, s: Settings) -> None:
         idx = self.interval_combo.findData(s.interval_minutes)

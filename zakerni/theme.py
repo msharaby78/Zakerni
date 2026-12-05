@@ -103,7 +103,7 @@ def is_windows_high_contrast() -> bool:
 
 
 def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
-    """Build cohesive QSS stylesheet; respects Windows High Contrast by using QPalette colors."""
+    """Build cohesive RTL QSS with accessible, modern combo-box dropdowns."""
     if high_contrast:
         pal = QApplication.palette()
         bg = pal.color(QPalette.ColorRole.Window).name()
@@ -207,6 +207,7 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
         padding: 6px 14px;
         min-height: 28px;
         font-weight: 600;
+        text-align: right;
     }}
     QPushButton:hover, QToolButton:hover {{
         background-color: {t.surface_alt};
@@ -245,13 +246,83 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
         color: {t.gold};
         border: 1px solid {t.gold};
     }}
-    QComboBox, QSpinBox, QTimeEdit {{
+    QComboBox {{
         background-color: {t.surface};
         color: {t.text};
         border: 1px solid {t.border};
-        border-radius: 6px;
-        padding: 4px 10px;
-        min-height: 28px;
+        border-radius: 8px;
+        padding: 6px 12px;
+        padding-left: 38px;
+        min-height: 32px;
+        text-align: right;
+        selection-background-color: {t.accent};
+        selection-color: {t.accent_text};
+    }}
+    QComboBox:hover {{
+        border-color: {t.accent};
+        background-color: {t.surface_alt};
+    }}
+    QComboBox:focus {{
+        border: 2px solid {t.focus_ring};
+    }}
+    QComboBox:disabled {{
+        color: {t.text_muted};
+        background-color: {t.surface_alt};
+    }}
+    QComboBox::drop-down {{
+        subcontrol-origin: padding;
+        subcontrol-position: left center;
+        width: 32px;
+        border: none;
+        border-right: 1px solid {t.border};
+        border-top-left-radius: 7px;
+        border-bottom-left-radius: 7px;
+        background-color: {t.surface_alt};
+    }}
+    QComboBox::drop-down:hover {{
+        background-color: {t.banner_bg};
+    }}
+    QComboBox::down-arrow {{
+        width: 0px;
+        height: 0px;
+        border-left: 5px solid transparent;
+        border-right: 5px solid transparent;
+        border-top: 6px solid {t.text_muted};
+    }}
+    QComboBox QAbstractItemView {{
+        background-color: {t.surface};
+        color: {t.text};
+        border: 1px solid {t.border};
+        border-radius: 8px;
+        outline: none;
+        padding: 4px;
+        selection-background-color: {t.accent};
+        selection-color: {t.accent_text};
+    }}
+    QComboBox QAbstractItemView::item {{
+        min-height: 30px;
+        padding: 6px 10px;
+        text-align: right;
+        border-radius: 4px;
+    }}
+    QComboBox QAbstractItemView::item:hover {{
+        background-color: {t.surface_alt};
+        color: {t.text};
+    }}
+    QComboBox QAbstractItemView::item:selected {{
+        background-color: {t.accent};
+        color: {t.accent_text};
+    }}
+    QSpinBox, QTimeEdit {{
+        background-color: {t.surface};
+        color: {t.text};
+        border: 1px solid {t.border};
+        border-radius: 8px;
+        padding: 6px 10px;
+        min-height: 32px;
+    }}
+    QSpinBox:hover, QTimeEdit:hover {{
+        border-color: {t.accent};
     }}
     QListWidget {{
         background-color: {t.surface};
@@ -263,24 +334,34 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
     QListWidget::item {{
         padding: 10px 12px;
         border-bottom: 1px solid {t.surface_alt};
+        text-align: right;
     }}
     QListWidget::item:selected {{
         background-color: {t.accent};
         color: {t.accent_text};
     }}
-    QMenu#OverflowMenu {{
+    QListWidget::item:hover:!selected {{
+        background-color: {t.surface_alt};
+    }}
+    QMenu {{
         background-color: {t.surface};
         color: {t.text};
         border: 1px solid {t.border};
         padding: 4px;
     }}
-    QMenu#OverflowMenu::item {{
-        padding: 6px 16px;
+    QMenu::item {{
+        padding: 7px 16px;
+        text-align: right;
         border-radius: 4px;
     }}
-    QMenu#OverflowMenu::item:selected {{
+    QMenu::item:selected {{
         background-color: {t.accent};
         color: {t.accent_text};
+    }}
+    QMenu::separator {{
+        height: 1px;
+        margin: 4px 8px;
+        background-color: {t.border};
     }}
     QScrollBar:vertical {{
         background: {t.surface_alt};

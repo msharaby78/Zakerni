@@ -48,7 +48,7 @@ class DatasetIntegrityTests(unittest.TestCase):
         self.assertEqual(sum(s[1] for s in surahs), 6236)
 
         verses = self.conn.execute(
-            "SELECT id, surah_id, ayah_number, passage_id, tafsir_block_id, juz_number, text_uthmani "
+            "SELECT id, surah_id, ayah_number, tafsir_block_id, juz_number, text_uthmani "
             "FROM verses ORDER BY id"
         ).fetchall()
         self.assertEqual(len(verses), 6236)
@@ -57,45 +57,55 @@ class DatasetIntegrityTests(unittest.TestCase):
         idx = 0
         for surah_id, count in surahs:
             for ayah in range(1, count + 1):
-                vid, vs, va, pid, tid, juz, text = verses[idx]
+                vid, vs, va, tafsir_block_id, juz, text = verses[idx]
                 self.assertEqual(vid, idx + 1)
                 self.assertEqual((vs, va), (surah_id, ayah))
                 self.assertEqual(juz, expected_juz(surah_id, ayah))
+                self.assertGreater(tafsir_block_id, 0)
                 self.assertTrue(len(text) > 0)
                 # Confirm layout-only guards (U+2060 / U+00A0) are NEVER stored in DB
                 self.assertNotIn("\u2060", text)
                 self.assertNotIn("\u00a0", text)
                 idx += 1
 
-    def test_passages_and_tafsir_blocks(self) -> None:
-        passages = self.conn.execute(
-            "SELECT id, surah_id, start_ayah, end_ayah, juz_start, juz_end, verse_count "
-            "FROM passages ORDER BY id"
+    def test_each_verse_has_its_complete_tafsir_block(self) -> None:
+        rows = self.conn.execute(
+            """
+            SELECT v.id, v.surah_id, v.ayah_number, v.tafsir_block_id,
+                   tb.surah_id, tb.start_ayah, tb.end_ayah, tb.text_muyassar
+            FROM verses v
+            JOIN tafsir_blocks tb ON tb.id = v.tafsir_block_id
+            ORDER BY v.id
+            """
         ).fetchall()
-        self.assertEqual(len(passages), 599)
-        self.assertEqual([p[0] for p in passages], list(range(1, 600)))
-        self.assertEqual(sum(p[6] for p in passages), 6236)
+        self.assertEqual(len(rows), 6236)
 
-        boundary_crossings = sum(1 for p in passages if p[4] != p[5])
-        self.assertEqual(boundary_crossings, 17)
+        seen_blocks: dict[int, tuple[int, int, int, str]] = {}
+        for verse_id, surah_id, ayah, block_id, block_surah, start, end, text in rows:
+            self.assertGreater(verse_id, 0)
+            self.assertEqual(surah_id, block_surah)
+            self.assertLessEqual(start, ayah)
+            self.assertGreaterEqual(end, ayah)
+            self.assertTrue(text.strip())
+            seen_blocks[block_id] = (block_surah, start, end, text)
 
-        for pid, sid, sa, ea, js, je, vcount in passages:
-            self.assertEqual(vcount, ea - sa + 1)
-            self.assertEqual(js, expected_juz(sid, sa))
-            self.assertEqual(je, expected_juz(sid, ea))
-            blocks = self.conn.execute(
-                "SELECT start_ayah, end_ayah, text_muyassar FROM tafsir_blocks WHERE passage_id=? ORDER BY start_ayah",
-                (pid,),
+        self.assertEqual(len(seen_blocks), 5063)
+        self.assertTrue(any(start < end for _surah, start, end, _text in seen_blocks.values()))
+
+        # Every referenced grouped explanation is complete and shared verbatim,
+        # while the reader remains keyed by the individual verse ID.
+        for block_id, (surah_id, start, end, text) in seen_blocks.items():
+            if start == end:
+                continue
+            verse_rows = self.conn.execute(
+                "SELECT surah_id, ayah_number FROM verses WHERE tafsir_block_id=? ORDER BY ayah_number",
+                (block_id,),
             ).fetchall()
-            self.assertTrue(len(blocks) >= 1)
-            self.assertEqual(blocks[0][0], sa)
-            self.assertEqual(blocks[-1][1], ea)
-            for b_idx, (bs, be, t_txt) in enumerate(blocks):
-                self.assertTrue(len(t_txt.strip()) > 0)
-                if b_idx > 0:
-                    self.assertEqual(bs, blocks[b_idx - 1][1] + 1)
+            self.assertEqual([sid for sid, _ayah in verse_rows], [surah_id] * len(verse_rows))
+            self.assertEqual([ayah for _sid, ayah in verse_rows], list(range(start, end + 1)))
+            self.assertTrue(text.strip())
 
-        # Check metadata credits exist
+        # Check metadata credits exist.
         meta = dict(self.conn.execute("SELECT key, value FROM meta").fetchall())
         self.assertIn("quran_text_source", meta)
         self.assertIn("tafsir_source", meta)
