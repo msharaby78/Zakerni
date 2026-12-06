@@ -176,6 +176,16 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
         border: 1px solid {t.border};
         border-radius: 8px;
     }}
+    QFrame#FallbackStatus {{
+        background-color: {t.surface_alt};
+        border: 1px solid {t.border};
+        border-radius: 10px;
+    }}
+    QFrame#FallbackDivider {{
+        background-color: {t.border};
+        border: none;
+        max-height: 1px;
+    }}
     QLabel#SurahTitle {{
         font-size: 18pt;
         font-weight: 700;
@@ -199,6 +209,15 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
     }}
     QLabel#MutedLabel {{
         color: {t.text_muted};
+        background: transparent;
+    }}
+    QLabel#FallbackStatusHeading {{
+        color: {t.gold};
+        font-weight: 700;
+        background: transparent;
+    }}
+    QLabel#FallbackStatusMessage {{
+        color: {t.text};
         background: transparent;
     }}
     QLabel#SettingsDescription {{
@@ -478,7 +497,8 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
         padding: 4px;
     }}
     QMenu::item {{
-        padding: 7px 16px;
+        padding: 9px 16px;
+        min-height: 22px;
         text-align: right;
         border-radius: 4px;
     }}
