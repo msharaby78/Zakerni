@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFormLayout,
+    QFrame,
     QScrollArea,
     QHBoxLayout,
     QLabel,
@@ -67,13 +68,41 @@ class SettingsDialog(QDialog):
         content_layout.setContentsMargins(2, 2, 10, 2)
         content_layout.setSpacing(10)
 
-        form = QFormLayout()
-        self.form_layout = form
-        form.setSpacing(10)
-        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        form.setFormAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        def add_section(title_text: str, description_text: str) -> QFormLayout:
+            section = QFrame()
+            section.setObjectName("SettingsSection")
+            section.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+            section_layout = QVBoxLayout(section)
+            section_layout.setContentsMargins(14, 12, 14, 12)
+            section_layout.setSpacing(8)
+
+            section_title = QLabel(title_text)
+            section_title.setObjectName("SectionHeading")
+            section_title.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            section_layout.addWidget(section_title)
+
+            description = QLabel(description_text)
+            description.setObjectName("SettingsDescription")
+            description.setWordWrap(True)
+            description.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            section_layout.addWidget(description)
+
+            section_form = QFormLayout()
+            section_form.setVerticalSpacing(10)
+            section_form.setHorizontalSpacing(16)
+            section_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+            section_form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            section_form.setFormAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+            section_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+            section_layout.addLayout(section_form)
+            content_layout.addWidget(section)
+            return section_form
+
+        reminders_form = add_section(
+            "التذكيرات",
+            "حدد الفاصل الزمني بين التذكيرات ومدة التأجيل الافتراضية.",
+        )
+        self.form_layout = reminders_form
 
         # A single preset selector is shown by default. The custom spin box is a
         # separately labelled full-width row, shown only when “مخصص...” is selected.
@@ -82,7 +111,7 @@ class SettingsDialog(QDialog):
         for mins in INTERVAL_PRESETS:
             self.interval_combo.addItem(f"كل {to_arabic_indic(mins)} دقيقة", mins)
         self.interval_combo.addItem("مخصص...", -1)
-        form.addRow("فترة التذكير:", self.interval_combo)
+        reminders_form.addRow("فترة التذكير:", self.interval_combo)
 
         self.custom_interval_spin = QSpinBox()
         self.custom_interval_spin.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
@@ -90,20 +119,26 @@ class SettingsDialog(QDialog):
         self.custom_interval_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.UpDownArrows)
         self.custom_interval_spin.setRange(MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES)
         self.custom_interval_spin.setSuffix(" دقيقة")
-        form.addRow("المدة المخصصة:", self.custom_interval_spin)
-        self._custom_interval_label = form.labelForField(self.custom_interval_spin)
+        self._set_control_width(self.custom_interval_spin)
+        reminders_form.addRow("المدة المخصصة:", self.custom_interval_spin)
+        self._custom_interval_label = reminders_form.labelForField(self.custom_interval_spin)
         self.interval_combo.currentIndexChanged.connect(self._on_interval_mode_changed)
 
         self.postpone_combo = QComboBox()
         self._prepare_combo(self.postpone_combo)
         for mins in POSTPONE_OPTIONS:
             self.postpone_combo.addItem(f"{to_arabic_indic(mins)} دقيقة", mins)
-        form.addRow("مدة التأجيل الافتراضية:", self.postpone_combo)
+        reminders_form.addRow("مدة التأجيل الافتراضية:", self.postpone_combo)
+
+        quiet_form = add_section(
+            "ساعات الهدوء",
+            "أوقف التذكيرات خلال الفترة المحددة. يمكن أن تمتد الفترة إلى اليوم التالي.",
+        )
 
         self.quiet_checkbox = QCheckBox("تفعيل ساعات الهدوء")
         self.quiet_checkbox.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.quiet_checkbox.toggled.connect(self._on_quiet_toggled)
-        form.addRow("", self.quiet_checkbox)
+        quiet_form.addRow("", self.quiet_checkbox)
 
         self.quiet_start_edit = QTimeEdit()
         # Time numerals keep their conventional HH:mm reading order even in RTL UI.
@@ -112,7 +147,9 @@ class SettingsDialog(QDialog):
         self.quiet_start_edit.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.UpDownArrows)
         self.quiet_start_edit.setAccessibleName("وقت بداية ساعات الهدوء")
         self.quiet_start_edit.setDisplayFormat("HH:mm")
-        form.addRow("من (بداية ساعات الهدوء):", self.quiet_start_edit)
+        self._set_control_width(self.quiet_start_edit)
+        quiet_form.addRow("من:", self.quiet_start_edit)
+        self._quiet_start_label = quiet_form.labelForField(self.quiet_start_edit)
 
         self.quiet_end_edit = QTimeEdit()
         self.quiet_end_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
@@ -120,19 +157,24 @@ class SettingsDialog(QDialog):
         self.quiet_end_edit.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.UpDownArrows)
         self.quiet_end_edit.setAccessibleName("وقت نهاية ساعات الهدوء")
         self.quiet_end_edit.setDisplayFormat("HH:mm")
-        form.addRow("إلى (نهاية ساعات الهدوء):", self.quiet_end_edit)
+        self._set_control_width(self.quiet_end_edit)
+        quiet_form.addRow("إلى:", self.quiet_end_edit)
+        self._quiet_end_label = quiet_form.labelForField(self.quiet_end_edit)
+
+        appearance_form = add_section(
+            "المظهر والتشغيل",
+            "اختر مظهراً مستقلاً عن سمة ويندوز، وحدد ما إذا كان التطبيق يبدأ مع ويندوز.",
+        )
 
         self.theme_combo = QComboBox()
         self._prepare_combo(self.theme_combo)
         self.theme_combo.addItem("فاتح (افتراضي)", "light")
         self.theme_combo.addItem("داكن", "dark")
-        form.addRow("المظهر:", self.theme_combo)
+        appearance_form.addRow("المظهر:", self.theme_combo)
 
         self.autostart_checkbox = QCheckBox("تشغيل «ذكرني» تلقائياً عند بدء تشغيل ويندوز")
         self.autostart_checkbox.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        form.addRow("", self.autostart_checkbox)
-
-        content_layout.addLayout(form)
+        appearance_form.addRow("", self.autostart_checkbox)
 
         note = QLabel("تُحفظ الإعدادات محلياً على جهازك فقط. التغيير في المظهر لا يعتمد على سمة ويندوز.")
         note.setWordWrap(True)
@@ -196,8 +238,14 @@ class SettingsDialog(QDialog):
         combo.setMinimumContentsLength(8)
         combo.setMaxVisibleItems(12)
         combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        SettingsDialog._set_control_width(combo)
         combo.view().setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         combo.view().setTextElideMode(Qt.TextElideMode.ElideNone)
+
+    @staticmethod
+    def _set_control_width(control: QWidget) -> None:
+        control.setMinimumWidth(210)
+        control.setMaximumWidth(260)
 
     def load_from_settings(self, s: Settings) -> None:
         idx = self.interval_combo.findData(s.interval_minutes)
@@ -235,6 +283,10 @@ class SettingsDialog(QDialog):
     def _on_quiet_toggled(self, checked: bool) -> None:
         self.quiet_start_edit.setEnabled(checked)
         self.quiet_end_edit.setEnabled(checked)
+        self.quiet_start_edit.setVisible(checked)
+        self.quiet_end_edit.setVisible(checked)
+        self._quiet_start_label.setVisible(checked)
+        self._quiet_end_label.setVisible(checked)
 
     def _on_restore_defaults(self) -> None:
         defaults = Settings(font_size_pt=self._initial_settings.font_size_pt)

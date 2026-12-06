@@ -166,6 +166,11 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
         border: 1px solid {t.surface_alt};
         border-radius: 16px;
     }}
+    QFrame#SettingsSection {{
+        background-color: {t.surface};
+        border: 1px solid {t.surface_alt};
+        border-radius: 12px;
+    }}
     QFrame#Banner {{
         background-color: {t.banner_bg};
         border: 1px solid {t.border};
@@ -193,6 +198,10 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
         padding: 3px 10px;
     }}
     QLabel#MutedLabel {{
+        color: {t.text_muted};
+        background: transparent;
+    }}
+    QLabel#SettingsDescription {{
         color: {t.text_muted};
         background: transparent;
     }}
