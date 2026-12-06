@@ -325,6 +325,20 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
     QComboBox:focus {{
         border: 2px solid {t.focus_ring};
     }}
+    QLineEdit {{
+        background-color: {t.surface};
+        color: {t.text};
+        border: 1px solid {t.border};
+        border-radius: 8px;
+        padding: 8px 10px;
+        selection-background-color: {t.accent};
+    }}
+    QLineEdit:hover {{
+        border-color: {t.accent};
+    }}
+    QLineEdit:focus {{
+        border: 2px solid {t.focus_ring};
+    }}
     QComboBox:disabled {{
         color: {t.text_muted};
         background-color: {t.surface_alt};

@@ -36,6 +36,11 @@ class JumpToVerseDialog(QDialog):
         intro.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         root.addWidget(intro)
 
+        self.selection_label = QLabel()
+        self.selection_label.setObjectName("MetaBadge")
+        self.selection_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        root.addWidget(self.selection_label)
+
         form = QFormLayout()
         form.setSpacing(10)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -44,7 +49,7 @@ class JumpToVerseDialog(QDialog):
 
         self.surah_combo = QComboBox()
         self._prepare_combo(self.surah_combo)
-        self.surah_combo.setMinimumWidth(400)
+        self.surah_combo.setMinimumWidth(300)
         for s in surahs:
             self.surah_combo.addItem(
                 f"{to_arabic_indic(s.id)}. سورة {s.name_ar} ({to_arabic_indic(s.verses_count)} آية)",
@@ -61,6 +66,7 @@ class JumpToVerseDialog(QDialog):
             self._populate_ayahs(surahs[idx].verses_count, current_ayah)
 
         self.surah_combo.currentIndexChanged.connect(self._on_surah_changed)
+        self.ayah_combo.currentIndexChanged.connect(self._update_selection_label)
 
         form.addRow("السورة:", self.surah_combo)
         form.addRow("رقم الآية:", self.ayah_combo)
@@ -83,6 +89,7 @@ class JumpToVerseDialog(QDialog):
         root.addLayout(btns)
         for label in self.findChildren(QLabel):
             label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._update_selection_label()
 
     @staticmethod
     def _prepare_combo(combo: QComboBox) -> None:
@@ -106,6 +113,18 @@ class JumpToVerseDialog(QDialog):
     def _on_surah_changed(self, index: int) -> None:
         if 0 <= index < len(self._surahs):
             self._populate_ayahs(self._surahs[index].verses_count, 1)
+            self._update_selection_label()
+
+    def _update_selection_label(self, *_args) -> None:
+        surah_index = self.surah_combo.currentIndex()
+        ayah = self.ayah_combo.currentData()
+        if 0 <= surah_index < len(self._surahs) and ayah is not None:
+            surah = self._surahs[surah_index]
+            self.selection_label.setText(
+                f"الموضع المحدد: سورة {surah.name_ar} — الآية {to_arabic_indic(int(ayah))}"
+            )
+        else:
+            self.selection_label.clear()
 
     def selected_surah_ayah(self) -> tuple[int, int]:
         surah_id = int(self.surah_combo.currentData())

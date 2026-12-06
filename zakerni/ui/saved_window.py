@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
@@ -27,7 +28,7 @@ class SavedVersesDialog(QDialog):
         self.setWindowTitle("الآيات المحفوظة — ذكرني")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.setMinimumSize(460, 400)
-        self.resize(520, 440)
+        self.resize(560, 520)
 
         root = QVBoxLayout(self)
         root.setSpacing(12)
@@ -38,6 +39,15 @@ class SavedVersesDialog(QDialog):
         title.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         root.addWidget(title)
 
+        self.search_edit = QLineEdit()
+        self.search_edit.setObjectName("SavedVerseSearch")
+        self.search_edit.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.setPlaceholderText("ابحث باسم السورة أو رقم الآية أو نص الآية…")
+        self.search_edit.setAccessibleName("البحث في الآيات المحفوظة")
+        self.search_edit.textChanged.connect(self._filter_verses)
+        root.addWidget(self.search_edit)
+
         self.empty_label = QLabel(
             "لا توجد آيات محفوظة بعد.\n"
             "يمكنك حفظ أي آية من شاشة القراءة للرجوع إليها لاحقاً."
@@ -47,9 +57,17 @@ class SavedVersesDialog(QDialog):
         self.empty_label.setObjectName("MutedLabel")
         root.addWidget(self.empty_label, 1)
 
+        self.no_results_label = QLabel("لا توجد آيات محفوظة تطابق هذا البحث.")
+        self.no_results_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.no_results_label.setWordWrap(True)
+        self.no_results_label.setObjectName("MutedLabel")
+        self.no_results_label.hide()
+        root.addWidget(self.no_results_label, 1)
+
         self.list_widget = QListWidget()
         self.list_widget.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.list_widget.setAccessibleName("قائمة الآيات المحفوظة")
+        self.list_widget.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.list_widget.itemDoubleClicked.connect(self._on_open_selected)
         self.list_widget.currentRowChanged.connect(self._update_buttons)
         root.addWidget(self.list_widget, 1)
@@ -78,9 +96,12 @@ class SavedVersesDialog(QDialog):
 
     def set_verses(self, verses: list[VerseDetail], total_verses: int) -> None:
         self.list_widget.clear()
+        self.search_edit.clear()
         has_items = len(verses) > 0
+        self.search_edit.setVisible(has_items)
         self.list_widget.setVisible(has_items)
         self.empty_label.setVisible(not has_items)
+        self.no_results_label.hide()
 
         for verse in verses:
             ref = format_ayah_ref(verse.surah_name_ar, verse.ayah_number)
@@ -94,14 +115,39 @@ class SavedVersesDialog(QDialog):
             item = QListWidgetItem(item_text)
             item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             item.setData(Qt.ItemDataRole.UserRole, verse.id)
+            item.setData(
+                Qt.ItemDataRole.UserRole + 1,
+                f"{ref} {juz} {to_arabic_indic(verse.id)} {text}".casefold(),
+            )
             self.list_widget.addItem(item)
 
         if has_items:
             self.list_widget.setCurrentRow(0)
         self._update_buttons()
 
+    def _filter_verses(self, query: str) -> None:
+        query = query.strip().casefold()
+        visible_count = 0
+        for row in range(self.list_widget.count()):
+            item = self.list_widget.item(row)
+            visible = not query or query in item.data(Qt.ItemDataRole.UserRole + 1)
+            item.setHidden(not visible)
+            visible_count += int(visible)
+        has_verses = self.list_widget.count() > 0
+        self.no_results_label.setVisible(has_verses and visible_count == 0)
+        current = self.list_widget.currentItem()
+        if visible_count == 0:
+            self.list_widget.setCurrentRow(-1)
+        elif current is None or current.isHidden():
+            for row in range(self.list_widget.count()):
+                if not self.list_widget.item(row).isHidden():
+                    self.list_widget.setCurrentRow(row)
+                    break
+        self._update_buttons()
+
     def _update_buttons(self) -> None:
-        has_sel = self.list_widget.currentItem() is not None
+        item = self.list_widget.currentItem()
+        has_sel = item is not None and not item.isHidden()
         self.open_btn.setEnabled(has_sel)
         self.remove_btn.setEnabled(has_sel)
 
@@ -121,8 +167,10 @@ class SavedVersesDialog(QDialog):
         self.list_widget.takeItem(row)
         self.bookmark_removed.emit(verse_id)
         if self.list_widget.count() == 0:
+            self.search_edit.setVisible(False)
             self.list_widget.setVisible(False)
             self.empty_label.setVisible(True)
+            self.no_results_label.setVisible(False)
         self._update_buttons()
 
     def keyPressEvent(self, event) -> None:
