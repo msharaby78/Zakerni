@@ -30,18 +30,18 @@ class ThemePalette:
 
 LIGHT_THEME = ThemePalette(
     name="light",
-    bg="#FAF6EE",
-    surface="#FFFFFF",
-    surface_alt="#F2EBDD",
+    bg="#F7F4EB",
+    surface="#FFFEFA",
+    surface_alt="#EFE9DC",
     text="#1B241E",
     text_muted="#49544C",
-    accent="#1B4D3E",
-    accent_hover="#143B2F",
+    accent="#174F40",
+    accent_hover="#12392F",
     accent_text="#FFFFFF",
-    gold="#7D5A12",
-    border="#8A7F6B",
-    focus_ring="#1B4D3E",
-    banner_bg="#E8DEC6",
+    gold="#765719",
+    border="#827967",
+    focus_ring="#174F40",
+    banner_bg="#EAE3D3",
     banner_text="#1B241E",
     danger="#9E2A2B",
 )
@@ -49,15 +49,15 @@ LIGHT_THEME = ThemePalette(
 DARK_THEME = ThemePalette(
     name="dark",
     bg="#121614",
-    surface="#1A201D",
-    surface_alt="#232B27",
+    surface="#1C231F",
+    surface_alt="#252E29",
     text="#EFE9DC",
     text_muted="#BDB5A4",
-    accent="#256B55",
-    accent_hover="#1E5846",
+    accent="#2D7059",
+    accent_hover="#245B48",
     accent_text="#FFFFFF",
     gold="#DFBA63",
-    border="#6F7A73",
+    border="#707B73",
     focus_ring="#E5C573",
     banner_bg="#2B261B",
     banner_text="#EFE9DC",
@@ -151,19 +151,20 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
     QWidget {{
         background-color: {t.bg};
         color: {t.text};
+        font-size: 10.5pt;
     }}
     QDialog, QMainWindow {{
         background-color: {t.bg};
     }}
     QFrame#Card {{
         background-color: {t.surface};
-        border: 1px solid {t.border};
-        border-radius: 12px;
+        border: 1px solid {t.surface_alt};
+        border-radius: 16px;
     }}
     QFrame#TafsirCard {{
         background-color: {t.surface_alt};
-        border: 1px solid {t.border};
-        border-radius: 12px;
+        border: 1px solid {t.surface_alt};
+        border-radius: 16px;
     }}
     QFrame#Banner {{
         background-color: {t.banner_bg};
@@ -171,9 +172,15 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
         border-radius: 8px;
     }}
     QLabel#SurahTitle {{
-        font-size: 16pt;
+        font-size: 18pt;
         font-weight: 700;
         color: {t.text};
+        background: transparent;
+    }}
+    QLabel#AppIdentity {{
+        font-size: 10pt;
+        font-weight: 700;
+        color: {t.gold};
         background: transparent;
     }}
     QLabel#MetaBadge {{
@@ -218,9 +225,9 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
         background-color: {t.surface};
         color: {t.text};
         border: 1px solid {t.border};
-        border-radius: 8px;
+        border-radius: 10px;
         padding: 6px 14px;
-        min-height: 28px;
+        min-height: 34px;
         font-weight: 600;
         text-align: right;
     }}
