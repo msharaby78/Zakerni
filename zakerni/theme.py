@@ -204,6 +204,14 @@ def build_stylesheet(theme: ThemePalette, high_contrast: bool = False) -> str:
     QLabel#SettingsDescription {{
         color: {t.text_muted};
         background: transparent;
+        text-align: right;
+    }}
+    QLabel#SettingsSectionTitle {{
+        font-size: 12pt;
+        font-weight: 700;
+        color: {t.accent if t.name == "light" else t.gold};
+        background: transparent;
+        text-align: right;
     }}
     QLabel#SectionHeading {{
         font-size: 12pt;

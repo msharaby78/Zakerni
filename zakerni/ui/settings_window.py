@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
     QTimeEdit,
     QVBoxLayout,
@@ -46,8 +47,8 @@ class SettingsDialog(QDialog):
         self.setMinimumWidth(460)
 
         root = QVBoxLayout(self)
-        root.setSpacing(10)
-        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(6)
+        root.setContentsMargins(16, 8, 16, 8)
 
         heading = QLabel("إعدادات التذكير والمظهر")
         heading.setObjectName("SectionHeading")
@@ -65,30 +66,40 @@ class SettingsDialog(QDialog):
         content = QWidget()
         content.setObjectName("SettingsContent")
         content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(2, 2, 10, 2)
-        content_layout.setSpacing(10)
+        content_layout.setContentsMargins(2, 0, 10, 0)
+        content_layout.setSpacing(4)
 
         def add_section(title_text: str, description_text: str) -> QFormLayout:
             section = QFrame()
             section.setObjectName("SettingsSection")
             section.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
             section_layout = QVBoxLayout(section)
-            section_layout.setContentsMargins(14, 12, 14, 12)
-            section_layout.setSpacing(8)
+            section_layout.setContentsMargins(12, 6, 12, 6)
+            section_layout.setSpacing(5)
 
             section_title = QLabel(title_text)
-            section_title.setObjectName("SectionHeading")
+            section_title.setObjectName("SettingsSectionTitle")
+            section_title.setTextFormat(Qt.TextFormat.RichText)
+            section_title.setText(f'<p dir="rtl" align="right" style="margin:0">{title_text}</p>')
+            section_title.setAccessibleName(title_text)
+            section_title.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
             section_title.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            section_title.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             section_layout.addWidget(section_title)
 
             description = QLabel(description_text)
             description.setObjectName("SettingsDescription")
+            description.setTextFormat(Qt.TextFormat.RichText)
+            description.setText(f'<p dir="rtl" align="right" style="margin:0">{description_text}</p>')
+            description.setAccessibleName(description_text)
+            description.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
             description.setWordWrap(True)
             description.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            description.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             section_layout.addWidget(description)
 
             section_form = QFormLayout()
-            section_form.setVerticalSpacing(10)
+            section_form.setVerticalSpacing(6)
             section_form.setHorizontalSpacing(16)
             section_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
             section_form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -214,7 +225,7 @@ class SettingsDialog(QDialog):
         for label in self.findChildren(QLabel):
             label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.adjustSize()
-        self.resize(max(460, self.width()), max(520, self.height()))
+        self.resize(max(460, self.width()), max(640, self.height()))
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
